@@ -172,6 +172,39 @@ test('восстановление пароля ведёт на тот же ша
   }
 });
 
+test('FM-05: новый код возвращается из финального ответа только при восстановлении', async (t) => {
+  const account = fresh();
+  const f = stubFetch(
+    [401, { error: 'totp_required', totp_token: 'synthetic-step' }],
+    [200, { token: SESSION.token, expires_at: SESSION.expires_at, recovery_code: 'new-code' }],
+  );
+  t.after(f.restore);
+  const start = await account.forcedPassword({
+    login: SESSION.login, recoveryCode: 'old-code', newPassword: 'synthetic-password',
+  });
+  assert.equal(start.recoveryCode, null);
+  const result = await account.signInTotp({ code: '123456' });
+  assert.equal(result.recoveryCode, 'new-code');
+  assert.equal(result.signedIn, true);
+  assert.equal(result.login, SESSION.login);
+  assert.ok(!JSON.stringify(result).includes(SESSION.token));
+  assert.ok(!JSON.stringify(account.state()).includes('new-code'));
+  assert.ok(!fs.readFileSync(account.file, 'utf8').includes('new-code'));
+  await assert.rejects(account.signInTotp({ code: '123456' }), (e) => e.code === 'no_pending_step');
+});
+
+test('FM-05: обычный вход с TOTP не передаёт окну лишние коды', async (t) => {
+  const account = fresh();
+  const f = stubFetch(
+    [401, { error: 'totp_required', totp_token: 'synthetic-step', recovery_code: 'unexpected' }],
+    [200, { ...SESSION, recovery_code: 'unexpected' }],
+  );
+  t.after(f.restore);
+  await account.signIn({ login: SESSION.login, password: 'synthetic-password' });
+  const result = await account.signInTotp({ code: '123456' });
+  assert.equal(result.recoveryCode, undefined);
+});
+
 test('QR считается локально и переживает кириллицу', () => {
   const a = qrMatrix('otpauth://totp/Feelyamon:Админ?secret=JBSWY3DPEHPK3PXP');
   const b = qrMatrix('otpauth://totp/Feelyamon:Админ?secret=JBSWY3DPEHPK3PXP');

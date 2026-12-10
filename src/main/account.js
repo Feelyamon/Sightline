@@ -121,7 +121,7 @@ class Account {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.session = null; // { token, login, role, lang, expiresAt }
     // Незаконченный вход: пароль принят, ждём второй фактор.
-    // { kind: 'totp' | 'setup', token, login, recoveryCode? }. Токен шага
+    // { kind: 'totp' | 'setup', token, login, recovering, recoveryCode? }. Токен шага
     // живёт только здесь, в памяти главного процесса: окну он не нужен, а
     // всё, что уходит в окно, видно любому его скрипту.
     this.pending = null;
@@ -465,15 +465,15 @@ class Account {
   // исключением, а ответом { step }.
 
   /** Отказ входа → шаг второго фактора, если это он. Иначе null. */
-  takeStep(e, login) {
+  takeStep(e, login, recovering = false) {
     const body = e?.body || {};
-    const recoveryCode = body.recovery_code || undefined;
+    const recoveryCode = recovering ? body.recovery_code || undefined : undefined;
     if (e?.code === 'totp_required' && body.totp_token) {
-      this.pending = { kind: 'totp', token: body.totp_token, login, recoveryCode };
+      this.pending = { kind: 'totp', token: body.totp_token, login, recovering, recoveryCode };
       return { ...this.state(), step: 'totp' };
     }
     if (e?.code === 'totp_setup_required' && body.setup_token) {
-      this.pending = { kind: 'setup', token: body.setup_token, login, recoveryCode };
+      this.pending = { kind: 'setup', token: body.setup_token, login, recovering, recoveryCode };
       return { ...this.state(), step: 'totp_setup' };
     }
     return null;
@@ -497,7 +497,9 @@ class Account {
     });
     this.pending = null;
     this.applySession(data, pending.login);
-    return { ...this.state(), recoveryCode: pending.recoveryCode };
+    // В новом протоколе код выдаётся после TOTP. Старые ответы могли содержать его на первом шаге.
+    const recoveryCode = pending.recovering ? data.recovery_code || pending.recoveryCode : undefined;
+    return { ...this.state(), recoveryCode };
   }
 
   /** Обязательная настройка: секрет и адрес для приложения, плюс QR. */
@@ -529,7 +531,7 @@ class Account {
     return {
       ...this.state(),
       backupCodes: Array.isArray(data?.backup_codes) ? data.backup_codes.map(String) : [],
-      recoveryCode: pending.recoveryCode,
+      recoveryCode: pending.recovering ? data.recovery_code || pending.recoveryCode : undefined,
     };
   }
 
@@ -625,11 +627,8 @@ class Account {
         body: { login, recovery_code: recoveryCode, new_password: newPassword },
       });
     } catch (e) {
-      // Восстановление второй фактор не снимает: после него тот же шаг кода,
-      // что и при входе (docs/totp-spec.md на сайте). Новый код
-      // восстановления, если сервис приложил его к отказу, донесём до окна
-      // после второго шага.
-      const step = this.takeStep(e, login);
+      // Только начатое восстановление разрешает показать новый код после второго шага.
+      const step = this.takeStep(e, login, true);
       if (step) return { recoveryCode: null, step: step.step, state: step };
       throw e;
     }
