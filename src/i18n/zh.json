@@ -281,6 +281,7 @@
   "acc.role.user": "普通账号",
   "acc.signOut": "退出登录",
   "acc.signOutHint": "程序会继续运行，历史记录不会丢失",
+  "acc.logoutWarning": "服务器未确认退出，当前会话可能仍然有效。连接恢复后，请重新登录并选择“退出所有设备”。",
   "acc.signOutAll": "退出所有设备",
   "acc.edit": "编辑资料",
   "acc.stat.winrate": "胜率",

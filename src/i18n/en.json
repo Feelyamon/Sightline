@@ -281,6 +281,7 @@
   "acc.role.user": "regular account",
   "acc.signOut": "Sign out",
   "acc.signOutHint": "the app keeps working, your history stays where it is",
+  "acc.logoutWarning": "The server did not confirm sign-out. Your session may still be active. Once reconnected, sign in and choose “Sign out everywhere”.",
   "acc.signOutAll": "Sign out everywhere",
   "acc.edit": "Edit profile",
   "acc.stat.winrate": "wins",

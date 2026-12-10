@@ -542,17 +542,15 @@ class Account {
   }
 
   async signOut() {
-    // Сначала сообщаем серверу, потом забываем локально: если сделать
-    // наоборот, при обрыве связи сессия останется живой на сервере, а
-    // закрыть её будет уже нечем.
+    let logoutConfirmed = false;
     try {
-      await this.request('/auth/logout', { method: 'POST', auth: true });
+      const reply = await this.request('/auth/logout', { method: 'POST', auth: true });
+      logoutConfirmed = reply?.ok === true;
     } catch {
-      // Сервер недоступен — выходим всё равно. Человек нажал «выйти», и
-      // отказать ему из-за отсутствия сети было бы странно.
+      // Потеря связи и отказ сервера не мешают закрыть локальную сессию.
     }
     this.signOutLocally();
-    return this.state();
+    return { ...this.state(), logoutConfirmed };
   }
 
   signOutLocally() {

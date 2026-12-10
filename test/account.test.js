@@ -112,6 +112,41 @@ test('протухший токен по-прежнему выкидывает �
   }
 });
 
+test('FM-04: локальный выход при потере связи не обещает отзыв на сервере', async (t) => {
+  const account = signedIn();
+  const real = global.fetch;
+  t.after(() => { global.fetch = real; });
+  global.fetch = async () => { throw new TypeError('offline'); };
+  const result = await account.signOut();
+  assert.equal(result.signedIn, false);
+  assert.equal(result.logoutConfirmed, false);
+  assert.equal(account.session, null);
+  assert.equal(fs.existsSync(account.file), false);
+});
+
+for (const [status, body, confirmed] of [
+  [200, { ok: true }, true],
+  [200, {}, false],
+  [401, { error: 'unauthorized' }, false],
+  [503, { error: 'unavailable' }, false],
+]) {
+  test('FM-04: подтверждение выхода при HTTP ' + status + ', результат ' + confirmed, async (t) => {
+    const account = signedIn();
+    let exits = 0;
+    account.onSignedOut = () => { exits++; };
+    const f = stubFetch(status, body);
+    t.after(f.restore);
+    const result = await account.signOut();
+    assert.equal(result.logoutConfirmed, confirmed);
+    assert.equal(result.signedIn, false);
+    assert.equal(exits, 1);
+    assert.equal(fs.existsSync(account.file), false);
+    assert.equal(f.calls.length, 1);
+    assert.match(f.calls[0].url, /\/auth\/logout$/);
+    assert.equal(f.calls[0].opts.method, 'POST');
+  });
+}
+
 test('выход со всех устройств закрывает и текущий вход', async () => {
   const account = signedIn();
   const f = stubFetch(200, { ok: true, closed: 3 });

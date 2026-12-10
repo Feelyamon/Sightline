@@ -2069,6 +2069,7 @@ async function refreshAccount() {
   renderMyAvatar();
   refreshNotices();
   if (state.signedIn) {
+    $('logoutWarning').hidden = true;
     $('accLogin').textContent = state.login;
     $('accRole').textContent = t(state.isAdmin ? 'acc.role.admin' : 'acc.role.user');
     // Форма редактирования каждый раз закрыта: раздел открывают, чтобы
@@ -2395,9 +2396,16 @@ $('authRegister').addEventListener('submit', async (e) => {
 });
 
 $('authSignOut').addEventListener('click', async () => {
-  await window.wt.account.signOut();
-  await refreshAccount();
-  checkGuestNotice();
+  const button = $('authSignOut');
+  button.disabled = true;
+  try {
+    const result = await window.wt.account.signOut();
+    $('logoutWarning').hidden = result?.logoutConfirmed === true;
+    await refreshAccount();
+    checkGuestNotice();
+  } finally {
+    button.disabled = false;
+  }
 });
 
 // --- Предупреждение о гостевом режиме -------------------------------------
