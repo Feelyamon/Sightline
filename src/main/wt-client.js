@@ -50,12 +50,22 @@ function getJson(pathname, { host = BASE_HOST, port = BASE_PORT } = {}) {
         reject(new Error(`HTTP ${res.statusCode} на ${pathname}`));
         return;
       }
-      res.setEncoding('utf8');
-      let body = '';
-      res.on('data', (c) => (body += c));
+      const chunks = [];
+      let size = 0;
+      res.on('error', reject);
+      res.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > 4 * 1024 * 1024) {
+          reject(new Error('Слишком большой ответ игры'));
+          res.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
       res.on('end', () => {
         try {
-          resolve(JSON.parse(body));
+          if (size > 4 * 1024 * 1024) return;
+          resolve(JSON.parse(Buffer.concat(chunks, size).toString('utf8')));
         } catch (e) {
           reject(new Error(`Не JSON от ${pathname}: ${e.message}`));
         }
