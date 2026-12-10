@@ -348,6 +348,8 @@ function startClient() {
     // сразу пошёл новый, никогда бы не уехал на сервер.
     persistBattle({ final: true });
     battle.reset();
+    if (peersTimer) clearTimeout(peersTimer);
+    peersTimer = null;
     // Состав нового боя другой: спрашивать про него надо заново.
     peersAsked = new Set();
     peersFound = new Set();
@@ -413,6 +415,9 @@ let peersTimer = null;
 const LIVE_MS = 5_000;
 let liveTimer = null;
 let liveActive = false;
+const { battleRequest } = require('./battle-request');
+const liveRequest = battleRequest();
+const peerRequest = battleRequest();
 
 function startLive() {
   if (liveTimer || !account.isSignedIn) return;
@@ -421,6 +426,7 @@ function startLive() {
 }
 
 function stopLive() {
+  liveRequest.invalidate();
   if (liveTimer) clearInterval(liveTimer);
   liveTimer = null;
   if (!liveActive) return;
@@ -436,6 +442,7 @@ async function pushLive() {
   if (!snap.players.length) return;
 
   try {
+    const current = liveRequest.begin(account, battle);
     const answer = await account.request('/battles/live', {
       method: 'POST',
       body: {
@@ -448,6 +455,7 @@ async function pushLive() {
       },
       auth: true,
     });
+    if (!current() || status.status !== 'battle') return;
     liveActive = true;
 
     // Чужой якорь вливаем в граф. Стороны сосед не переворачивал и не мог:
@@ -470,8 +478,10 @@ async function pushLive() {
 
 function schedulePeers() {
   if (!account.isSignedIn || peersTimer) return;
+  const current = peerRequest.begin(account, battle);
   peersTimer = setTimeout(async () => {
     peersTimer = null;
+    if (!current()) return;
     const nicks = battle.snapshot().players.map((p) => p.nick);
     const fresh = nicks.filter((n) => !peersAsked.has(n));
     if (!fresh.length) return;
@@ -485,6 +495,7 @@ function schedulePeers() {
         body: { nicks },
         auth: true,
       });
+      if (!current()) return;
       peersFound = new Set(users || []);
       battle.setKnownPlayers({
         squad: friends.squadNicks(),
@@ -626,6 +637,13 @@ app.whenReady().then(() => {
   // предупреждение о гостевом режиме (guest-notice.js). Подтягивание истории
   // обрывается; уже пришедшие бои остаются — это история на этой машине.
   account.onSignedOut = () => {
+    liveRequest.invalidate();
+    peerRequest.invalidate();
+    liveActive = false;
+    if (peersTimer) clearTimeout(peersTimer);
+    peersTimer = null;
+    peersAsked.clear();
+    peersFound.clear();
     sync.endSession();
     historyPull.signedOut();
     guestNotice.signedOut();
