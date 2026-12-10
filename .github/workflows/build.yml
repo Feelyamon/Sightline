@@ -11,15 +11,17 @@ on:
     branches: [main]
 
 permissions:
-  contents: write # нужно, чтобы приложить установщик к релизу
+  contents: read
 
 jobs:
   tests:
     name: Тесты
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       # npm ci требует package-lock.json и ставит ровно то, что в нём записано.
@@ -34,8 +36,10 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - run: npm ci
@@ -56,31 +60,58 @@ jobs:
         # предупреждать при установке. Это осознанное состояние, а не упущение.
         run: npm run dist
 
-      - name: Контрольные суммы
+      - name: Stage a single installer
         shell: pwsh
         run: |
-          Get-ChildItem dist/*.exe | ForEach-Object {
-            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
-            "$h  $($_.Name)" | Out-File -Append -Encoding utf8 dist/SHA256SUMS.txt
-          }
-          Get-Content dist/SHA256SUMS.txt
-
-      - name: Публикация релиза
-        uses: softprops/action-gh-release@v2
+          $packages = @(Get-ChildItem -File dist/*.exe)
+          if ($packages.Count -ne 1) { throw "Expected one installer" }
+          Copy-Item -LiteralPath $packages[0].FullName -Destination Sightline.exe
+          Get-FileHash -Algorithm SHA256 Sightline.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          # Публикуется сразу, без черновика. Защита от плохой сборки не в
-          # ручном подтверждении, а в том, что релиз собирается только после
-          # успешных тестов и только по тегу — тег ставит человек осознанно.
-          draft: false
-          # 0.x — заведомо не готовая к массовому употреблению версия, и
-          # GitHub должен показывать это меткой, а не мелким шрифтом.
-          prerelease: ${{ startsWith(github.ref_name, 'v0.') }}
-          files: |
-            dist/*.exe
-            dist/SHA256SUMS.txt
-          body: |
-            Установщик собран автоматически из тега ${{ github.ref_name }}.
+          name: package-${{ github.sha }}
+          path: Sightline.exe
+          if-no-files-found: error
+          retention-days: 7
 
-            **Сборка не подписана.** Windows SmartScreen покажет предупреждение
-            «неизвестный издатель». Чтобы установить: «Подробнее» → «Выполнить
-            в любом случае». Сверить загруженный файл можно по SHA256SUMS.txt.
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: package-${{ github.sha }}
+          path: verified
+      - name: Check approved commit and independent artifact digest
+        env:
+          APPROVED_COMMIT: ${{ vars.APPROVED_COMMIT }}
+          APPROVED_SHA256: ${{ vars.APPROVED_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_SHA" == "$APPROVED_COMMIT" ]]
+          [[ "$APPROVED_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+          cd verified
+          test -f Sightline.exe && test ! -L Sightline.exe
+          printf '%s  %s\n' "$APPROVED_SHA256" Sightline.exe | sha256sum --check --strict
+          sha256sum Sightline.exe > SHA256SUMS.txt
+          printf '%s\n' "$GITHUB_SHA" > SOURCE.txt
+      - name: Publish only the approved files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          test "$current" = "$GITHUB_SHA"
+          release_flags=()
+          if [[ "$GITHUB_REF_NAME" == v0.* ]]; then release_flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes "Source $GITHUB_SHA" "${release_flags[@]}" \
+            verified/Sightline.exe verified/SHA256SUMS.txt verified/SOURCE.txt
