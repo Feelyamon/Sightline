@@ -1914,49 +1914,24 @@ async function checkVersion() {
 
 // Редактор — отдельное окно. Карточка это то, что человек пришёл посмотреть, и
 // формы смены пароля под ней превращали её в предисловие к анкете.
-/**
- * Приватность профиля. Пока только администратору — решение владельца.
- *
- * Замок и «скоро» остаются для всех остальных: переключатель, который выглядит
- * рабочим и молча ничего не делает, хуже запертого.
- */
+// Desktop credentials allow reading this state, never changing it.
+let privacyRevision = 0;
 async function renderPrivacy(state) {
+  const revision = ++privacyRevision;
   const toggle = $('privacyToggle');
-  const input = $('privacyMode');
-  const можно = !!state?.isAdmin;
-
-  toggle.classList.toggle('locked', !можно);
-  input.disabled = !можно;
-  if (!можно) {
-    $('accPrivate').hidden = true;
-    return;
-  }
-
+  const badge = $('accPrivate');
+  toggle.hidden = badge.hidden = true;
+  if (!state.signedIn) return;
   try {
     const me = await window.wt.account.me();
-    input.checked = !!me?.private_profile;
-    // Отметка в своей карточке: человек должен видеть состояние, а не помнить
-    // его. Закрыл месяц назад и забыл — потом удивляется, что его не находят.
-    $('accPrivate').hidden = !me?.private_profile;
+    if (revision !== privacyRevision || typeof me?.private_profile !== 'boolean') return;
+    $('privacyMode').checked = me.private_profile;
+    badge.hidden = !me.private_profile;
+    toggle.hidden = false;
   } catch {
-    // Сервера нет — состояние неизвестно, и врать о нём нельзя.
-    $('accPrivate').hidden = true;
+    // Do not display a previous account's state.
   }
 }
-
-$('privacyMode').addEventListener('change', async (e) => {
-  const value = e.target.checked;
-  e.target.disabled = true;
-  try {
-    await window.wt.account.setPrivacy(value);
-    $('accPrivate').hidden = !value;
-  } catch (err) {
-    e.target.checked = !value;
-    showError(err?.message || String(err));
-  } finally {
-    e.target.disabled = false;
-  }
-});
 
 function closeProfileEditor() {
   $('profileEditModal').hidden = true;
@@ -2065,6 +2040,7 @@ async function refreshAccount() {
   if (!state.signedIn) $('battlesPullState').textContent = '';
   applyVersion(state.version);
   accountLogin = state.login;
+  renderPrivacy(state);
   renderSquad();
   renderMyAvatar();
   refreshNotices();
@@ -2076,7 +2052,6 @@ async function refreshAccount() {
     // посмотреть на себя, а не чтобы сменить пароль.
     closeProfileEditor();
     renderProfileStats();
-    renderPrivacy(state);
     showAuthScreen('authSignedIn');
   } else {
     showAuthScreen('authGuest');
@@ -3396,10 +3371,6 @@ window.wt.onSettingsChanged(async ({ keys = [], locale } = {}) => {
 function applyLocale(locale) {
   window.i18n.setLocale(locale);
   window.i18n.apply();
-  // Подпись у замка рисуется псевдоэлементом, а он читает только атрибут —
-  // перевести его иначе нечем.
-  document.querySelector('#privacyToggle .lock')?.setAttribute('data-soon', t('acc.soon'));
-
   const select = $('uiLang');
   if (locale.languages) {
     select.replaceChildren();

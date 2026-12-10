@@ -807,18 +807,10 @@
 
         <section class="editor-card">
           <div class="section-title" data-i18n="acc.privacy"></div>
-          <!-- Переключателя пока нет по существу: приватность исполняет
-               сервер, а публичных профилей ещё нет — прятать нечего.
-               Показываем замок и говорим прямо, а не рисуем работающий на вид
-               переключатель, который ничего не делает. -->
-          <label class="toggle locked" id="privacyToggle" data-i18n-title="acc.soon">
+          <label class="toggle locked" id="privacyToggle" hidden>
             <input type="checkbox" id="privacyMode" disabled />
             <span class="toggle-track"><span class="toggle-knob"></span></span>
             <span class="toggle-label" data-i18n="acc.privacyMode"></span>
-            <span class="lock" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2" />
-                <path d="M8.2 10.5V7.8a3.8 3.8 0 0 1 7.6 0v2.7" /></svg>
-            </span>
           </label>
           <p class="muted small" data-i18n="acc.privacyHint"></p>
         </section>

@@ -1372,11 +1372,6 @@ handle('account:guestNotice', () => ({
   seconds: COUNTDOWN_SEC,
 }));
 
-// Приватность профиля. Пока доступна только администратору — это проверяет
-// сервер типом аргумента, а не окно: спрятанная кнопка защитой не является.
-handle('account:setPrivacy', (_e, value) =>
-  account.request('/auth/privacy', { method: 'POST', body: { private: !!value }, auth: true })
-);
 handle('account:me', () => account.request('/auth/me', { auth: true }));
 
 handle('account:notifications', () => account.request('/notifications', { auth: true }));

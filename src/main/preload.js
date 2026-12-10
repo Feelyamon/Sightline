@@ -67,7 +67,6 @@ contextBridge.exposeInMainWorld('wt', {
     changePassword: (form) => invoke('account:changePassword', form),
     logoutAll: () => invoke('account:logoutAll'),
     forcedPassword: (form) => invoke('account:forcedPassword', form),
-    setPrivacy: (value) => invoke('account:setPrivacy', value),
     me: () => invoke('account:me'),
     notifications: () => invoke('account:notifications'),
     readNotifications: (id) => invoke('account:readNotifications', id),
