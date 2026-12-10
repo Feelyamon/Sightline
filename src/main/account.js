@@ -169,12 +169,22 @@ class Account {
 
   // --- Хранение ----------------------------------------------------------
 
+  canPersist() {
+    return safeStorage.isEncryptionAvailable()
+      && safeStorage.getSelectedStorageBackend?.() !== 'basic_text';
+  }
+
   load() {
+    this.session = null;
     try {
       const raw = fs.readFileSync(this.file);
-      const json = safeStorage.isEncryptionAvailable()
-        ? safeStorage.decryptString(raw)
-        : raw.toString('utf8');
+      // Never restore a legacy unencrypted token, even when the keyring is locked.
+      if (/^\s*\{/.test(raw.subarray(0, 128).toString('utf8'))) {
+        fs.rmSync(this.file, { force: true });
+        return;
+      }
+      if (!this.canPersist()) return;
+      const json = safeStorage.decryptString(raw);
       this.session = JSON.parse(json);
     } catch {
       // Файла нет, он испорчен или зашифрован на другой машине — все три
@@ -185,14 +195,11 @@ class Account {
 
   save() {
     try {
-      if (!this.session) {
+      if (!this.session || !this.canPersist()) {
         fs.rmSync(this.file, { force: true });
         return;
       }
-      const json = JSON.stringify(this.session);
-      const data = safeStorage.isEncryptionAvailable()
-        ? safeStorage.encryptString(json)
-        : Buffer.from(json, 'utf8');
+      const data = safeStorage.encryptString(JSON.stringify(this.session));
       fs.writeFileSync(this.file, data, { mode: 0o600 });
     } catch (e) {
       // Не смогли сохранить — человек останется в системе до перезапуска.

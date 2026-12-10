@@ -5,8 +5,8 @@
 // больше настоящего API, однажды скроет собой настоящую ошибку.
 module.exports = {
   safeStorage: {
-    isEncryptionAvailable: () => false,
-    encryptString: (s) => Buffer.from(s, 'utf8'),
-    decryptString: (b) => Buffer.from(b).toString('utf8'),
+    isEncryptionAvailable: () => true,
+    encryptString: (s) => Buffer.from('mock:' + s, 'utf8'),
+    decryptString: (b) => Buffer.from(b).toString('utf8').slice(5),
   },
 };

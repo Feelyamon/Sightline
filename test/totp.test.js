@@ -225,3 +225,31 @@ test('обычный вход без второго фактора работа�
     f.restore();
   }
 });
+
+test('FM-30: locked keyring and basic_text keep the session in memory only', (t) => {
+  const storage = require('./stubs/electron.js').safeStorage;
+  const account = fresh();
+  const available = t.mock.method(storage, 'isEncryptionAvailable', () => false);
+  account.session = { token: 'test-only' };
+  account.save();
+  assert.ok(account.isSignedIn);
+  assert.equal(fs.existsSync(account.file), false);
+  available.mock.restore();
+  storage.getSelectedStorageBackend = () => 'basic_text';
+  t.after(() => { delete storage.getSelectedStorageBackend; });
+  account.save();
+  assert.equal(fs.existsSync(account.file), false);
+});
+
+test('FM-30: legacy plaintext cannot authenticate, protected session round trips', () => {
+  const account = fresh();
+  fs.writeFileSync(account.file, JSON.stringify({ token: 'legacy' }));
+  account.load();
+  assert.equal(account.isSignedIn, false);
+  assert.equal(fs.existsSync(account.file), false);
+  account.session = { token: 'synthetic' };
+  account.save();
+  account.session = null;
+  account.load();
+  assert.equal(account.session.token, 'synthetic');
+});
