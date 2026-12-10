@@ -45,6 +45,7 @@ let restore = null;
 /** @type {GuestNotice} */
 let guestNotice;
 let db;
+const windowPolicy = require('./window-policy');
 let mainWindow = null;
 let tray = null;
 // Крестик по умолчанию прячет окно в трей, поэтому нужен отдельный признак
@@ -196,7 +197,8 @@ function createWindow({ hidden = false } = {}) {
     if (!hidden) mainWindow.show();
   });
   mainWindow.removeMenu();
-  mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  windowPolicy.restrictWindow(mainWindow.webContents);
+  mainWindow.loadFile(windowPolicy.page);
   mainWindow.setAlwaysOnTop(!!settings.get('alwaysOnTop'));
 
   // Масштаб переживает перезагрузку страницы только если ставить его каждый
@@ -700,6 +702,7 @@ const ERR_MARK = 'SIGHTLINE_ERR:';
 
 function handle(channel, fn) {
   ipcMain.handle(channel, async (...args) => {
+    if (!windowPolicy.trustedSender(mainWindow, args[0])) throw new Error('Недопустимый источник команды');
     try {
       return await fn(...args);
     } catch (e) {
