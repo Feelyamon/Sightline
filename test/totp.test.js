@@ -253,3 +253,16 @@ test('FM-30: legacy plaintext cannot authenticate, protected session round trips
   account.load();
   assert.equal(account.session.token, 'synthetic');
 });
+
+test('FM-23: registration identifies the three displayed documents', async () => {
+  const account = fresh();
+  account.solveChallenge = async () => ({ challenge: 'fake', nonce: 1 });
+  const fake = stubFetch([200, { ...SESSION, recovery_code: 'example' }]);
+  try {
+    await account.register({ login: 'fixture', password: 'synthetic', lang: 'ru', acceptTerms: true });
+    const body = fake.calls[0].body;
+    assert.equal(body.terms_version, '2026-11-30');
+    assert.equal(body.privacy_version, '2026-10-21');
+    assert.equal(body.consent_version, '2026-10-21');
+  } finally { fake.restore(); }
+});

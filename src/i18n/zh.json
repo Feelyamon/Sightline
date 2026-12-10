@@ -273,6 +273,7 @@
   "acc.consent": "我接受",
   "acc.consentTerms": "用户协议",
   "acc.consentAnd": "与",
+  "acc.dataConsent": "个人数据处理同意书",
   "acc.consentPrivacy": "隐私政策",
   "acc.warnTitle": "已积累的历史记录会怎样",
   "acc.warnText": "注册前记录的战斗会保留在你的电脑上，但不会计入公共排名：它们的真实性无法验证。从现在起你打的每一场都会计入。",

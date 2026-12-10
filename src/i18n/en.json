@@ -273,6 +273,7 @@
   "acc.consent": "I accept the",
   "acc.consentTerms": "terms of use",
   "acc.consentAnd": "and the",
+  "acc.dataConsent": "personal data consent",
   "acc.consentPrivacy": "privacy policy",
   "acc.warnTitle": "What happens to the history you already have",
   "acc.warnText": "Battles recorded before registration stay on your computer but will not count towards the shared ranking: their authenticity cannot be confirmed. Everything you play from now on will count.",

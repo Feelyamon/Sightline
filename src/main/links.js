@@ -27,7 +27,7 @@ const ACCOUNT_PAGES = {
 };
 
 /** Страницы сайта Sightline. */
-const SITE_PAGES = { terms: '/terms', privacy: '/privacy', rights: '/rights' };
+const SITE_PAGES = { terms: '/terms', privacy: '/privacy', consent: '/consent', rights: '/rights' };
 
 /**
  * Пропускает ли проверка этот адрес на основной сайт.
@@ -65,6 +65,7 @@ function isAllowedAccountUrl(raw) {
  * @returns {string}
  */
 function externalUrl(page) {
+  if (['terms', 'privacy', 'consent'].includes(page)) return ACCOUNT_ORIGIN + SITE_PAGES[page];
   if (Object.hasOwn(SITE_PAGES, page)) return config.site + SITE_PAGES[page];
   if (Object.hasOwn(ACCOUNT_PAGES, page)) {
     const url = ACCOUNT_ORIGIN + ACCOUNT_PAGES[page];

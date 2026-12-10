@@ -2604,6 +2604,7 @@ $('codeClose').addEventListener('click', () => {
 for (const [id, page] of [
   ['linkTerms', 'terms'],
   ['linkPrivacy', 'privacy'],
+  ['linkConsent', 'consent'],
   ['siForgot', 'recover'],
   ['accChangePassword', 'account'],
 ]) {

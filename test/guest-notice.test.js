@@ -141,8 +141,8 @@ test('«Забыли пароль?» ведёт на восстановлени�
 
 test('правовые страницы по-прежнему на сайте Sightline', () => {
   const config = require('../src/main/config');
-  assert.equal(links.externalUrl('terms'), `${config.site}/terms`);
-  assert.equal(links.externalUrl('privacy'), `${config.site}/privacy`);
+  assert.equal(links.externalUrl('terms'), `https://feelyamon.ru/terms`);
+  assert.equal(links.externalUrl('privacy'), `https://feelyamon.ru/privacy`);
   assert.equal(links.externalUrl('rights'), `${config.site}/rights`);
 });
 
