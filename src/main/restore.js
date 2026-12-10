@@ -107,13 +107,18 @@ function findBackups(dir) {
  */
 function prepare(file, workRoot = os.tmpdir()) {
   const dir = fs.mkdtempSync(path.join(workRoot, 'sightline-restore-'));
-  fs.copyFileSync(file, path.join(dir, BASE));
-  // Журнал едет вместе с файлом: без него копия испорченной базы — это база
-  // на момент последней контрольной точки, а свежее лежит как раз в журнале.
-  // -shm не копируем: это индекс журнала, SQLite построит его заново.
-  if (fs.existsSync(`${file}-wal`)) fs.copyFileSync(`${file}-wal`, path.join(dir, `${BASE}-wal`));
-  const db = new Db(dir);
-  return { dir, db, recovery: db.recovery };
+  try {
+    fs.copyFileSync(file, path.join(dir, BASE));
+    // Журнал едет вместе с файлом: без него копия испорченной базы — это база
+    // на момент последней контрольной точки, а свежее лежит как раз в журнале.
+    // -shm не копируем: это индекс журнала, SQLite построит его заново.
+    if (fs.existsSync(`${file}-wal`)) fs.copyFileSync(`${file}-wal`, path.join(dir, `${BASE}-wal`));
+    const db = new Db(dir);
+    return { dir, db, recovery: db.recovery };
+  } catch (error) {
+    discard(dir);
+    throw error;
+  }
 }
 
 /** Убрать временную папку. Ошибку глотаем: это мусор во временном каталоге. */
@@ -139,19 +144,19 @@ function newBattleIds(source, target) {
     .prepare(
       "SELECT id, started_at, server_key FROM battles WHERE origin <> 'server' ORDER BY started_at, id"
     )
-    .all();
+    .iterate();
   const exists = target.db.prepare(
     `SELECT 1 FROM battles
       WHERE started_at = ? OR (? IS NOT NULL AND server_key = ?)
       LIMIT 1`
   );
-  const seen = new Set();
+  let previousStart;
   const out = [];
   for (const r of rows) {
     // Внутри одной копии один бой тоже мог лечь дважды (старые версии писали
     // его заново при каждом сохранении) — берём первую запись.
-    if (seen.has(r.started_at)) continue;
-    seen.add(r.started_at);
+    if (previousStart === r.started_at) continue;
+    previousStart = r.started_at;
     if (exists.get(r.started_at, r.server_key ?? null, r.server_key ?? null)) continue;
     out.push(r.id);
   }
@@ -292,7 +297,7 @@ function importInto(target, workDir) {
         if (!b) continue;
         const newId = insBattle.run(...battleCols.map((c) => b[c])).lastInsertRowid;
         for (const child of children) {
-          for (const row of child.read.all(oldId)) {
+          for (const row of child.read.iterate(oldId)) {
             const values = { ...row, battle_id: newId };
             let ok = true;
             for (const ref of child.refs) {
@@ -357,7 +362,7 @@ class Restore {
    * @param {string[]} files - пути копий из list()
    */
   import(files) {
-    const chosen = (Array.isArray(files) ? files : [])
+    const chosen = [...new Set(Array.isArray(files) ? files : [])]
       .map((f) => this.items.get(f))
       .filter((item) => item?.workDir);
     if (!chosen.length) return { backup: null, results: [] };

@@ -470,3 +470,20 @@ test('перенос из копии, которой нет в списке, н�
   restore.close();
   db.close();
 });
+
+test('failed preparation leaves no partial staging copy', t => {
+  const root = tmpDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  assert.throws(() => require('../src/main/restore').prepare(path.join(root, 'missing'), root));
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test('iterates large ordered histories and skips repeated timestamps', () => {
+  const source = { db: { prepare: () => ({
+    *iterate() {
+      for (let id = 0; id < 20000; id++) yield { id, started_at: Math.floor(id / 2) };
+    },
+  }) } };
+  const target = { db: { prepare: () => ({ get: start => start !== 9999 }) } };
+  assert.deepEqual(require('../src/main/restore').newBattleIds(source, target), [19998]);
+});
