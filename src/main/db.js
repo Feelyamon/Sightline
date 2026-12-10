@@ -733,7 +733,7 @@ class Db {
 
   /** Состав одного боя — для раскрывающейся строки во вкладке «Бои». */
   battleDetails(id) {
-    const battle = this.db.prepare('SELECT * FROM battles WHERE id = ?').get(id);
+    const battle = this.db.prepare('SELECT * FROM battles WHERE id = ? AND hidden = 0').get(id);
     if (!battle) return null;
     const players = this.db
       .prepare(
@@ -766,7 +766,7 @@ class Db {
   }
 
   deleteBattle(id) {
-    this.db.prepare('DELETE FROM battles WHERE id = ?').run(id);
+    this.db.prepare('DELETE FROM battles WHERE id = ? AND hidden = 0').run(id);
   }
 
   /**

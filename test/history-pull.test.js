@@ -465,6 +465,37 @@ test('выход ничего не удаляет и не прячет', async (
 
 // --- Смена аккаунта -----------------------------------------------------------
 
+test('FM-14: карточка скрытого боя недоступна по сохранённому номеру', (t) => {
+  const db = new Db(tmpDir());
+  t.after(() => db.close());
+  db.setViewer(1);
+  db.mergeServerBattles([srv(0)], 1);
+  const { id } = db.searchBattles().rows[0];
+  assert.equal(db.battleDetails(id).owner_id, 1);
+
+  db.setViewer(2);
+  assert.equal(db.battleDetails(id), null);
+  db.setViewer(null);
+  assert.equal(db.battleDetails(id), null);
+  db.setViewer(1);
+  assert.equal(db.battleDetails(id).players.length, 2);
+});
+
+test('FM-14: смена владельца до подтверждения удаления сохраняет скрытый бой', (t) => {
+  const db = new Db(tmpDir());
+  t.after(() => db.close());
+  db.setViewer(1);
+  db.mergeServerBattles([srv(0)], 1);
+  const { id } = db.searchBattles().rows[0];
+
+  db.setViewer(2);
+  db.deleteBattle(id);
+  db.setViewer(1);
+  assert.equal(db.battleDetails(id)?.server_key, 'key-0');
+  db.deleteBattle(id);
+  assert.equal(db.battleDetails(id), null);
+});
+
 test('другой аккаунт на этой машине не видит чужой истории, и она к нему возвращается', async () => {
   const db = new Db(tmpDir());
   // Бой, записанный здесь, — история компьютера: видна всем, как и до 1.0.4.
