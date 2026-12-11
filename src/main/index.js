@@ -175,6 +175,12 @@ function windowIcon() {
 }
 
 function createWindow({ hidden = false } = {}) {
+  // A synchronous game status can call showWindow() before startup finishes.
+  // Keep the original webContents as the sole trusted IPC sender.
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (!hidden) showWindow();
+    return;
+  }
   const bounds = settings.get('mainBounds') || {};
   mainWindow = new BrowserWindow({
     ...bounds,
