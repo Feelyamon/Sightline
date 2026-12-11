@@ -262,7 +262,7 @@ test('FM-23: registration identifies the three displayed documents', async () =>
     await account.register({ login: 'fixture', password: 'synthetic', lang: 'ru', acceptTerms: true });
     const body = fake.calls[0].body;
     assert.equal(body.terms_version, '2026-11-30');
-    assert.equal(body.privacy_version, '2026-10-21');
-    assert.equal(body.consent_version, '2026-10-21');
+    assert.equal(body.privacy_version, '2026-11-30');
+    assert.equal(body.consent_version, '2026-11-30');
   } finally { fake.restore(); }
 });
