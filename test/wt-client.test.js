@@ -25,6 +25,17 @@ function fakeGame(getDamage, isValid = () => true) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
+test('небольшой откат времени на первом опросе сохраняет ранних участников', async (t) => {
+  const log = [100, 102, 101].map((time, id) => ({ id: id + 10, time }));
+  const server = await fakeGame(() => log);
+  t.after(() => server.close());
+  const client = new WtClient({ port: server.address().port });
+  const ids = [];
+  client.on('damage', entry => ids.push(entry.id));
+  await client.tick();
+  assert.deepEqual(ids, [10, 11, 12]);
+});
+
 // На первом тике клиент всегда сообщает о начале боя (переход «ангар → бой»),
 // поэтому в тестах считаем сбросы уже после него.
 test('id сквозные по сессии: новый бой ловится по падению time', async (t) => {
@@ -96,6 +107,8 @@ test('экран респавна не сбрасывает таблицу', asy
   const { port } = server.address();
 
   const client = new WtClient({ host: '127.0.0.1', port });
+  const seen = [];
+  client.on('damage', (entry) => seen.push(entry.id));
   let resets = 0;
   client.on('reset', () => resets++);
 
@@ -104,8 +117,11 @@ test('экран респавна не сбрасывает таблицу', asy
 
   inBattle = false;
   await client.tick();
+  log.push({ id: 502, time: 132, msg: 'Ally (M4) уничтожил Enemy (Tiger)' });
   inBattle = true;
   await client.tick();
+  await client.tick();
+  assert.deepEqual(seen, [500, 501, 502]);
 
   assert.equal(resets - baseline, 0, 'респавн — не новый бой');
 });

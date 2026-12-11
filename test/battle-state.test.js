@@ -12,6 +12,86 @@ function feed(state, messages) {
 }
 const find = (snap, nick) => snap.players.find((p) => p.nick === nick);
 
+test('значок с неразрывным пробелом заменяет начало клан-тега в награде', () => {
+  const kill = '^DEDbl^ kifirniy (ГАЗ-ААА (ДШК)) сбил Foe (D.500)';
+  const award = '⋇\u00a0DEDbl^ kifirniy (ГАЗ-ААА (ДШК)) получил "Спасатель танков: x1"';
+  for (const messages of [[kill, award], [award, kill]]) {
+    const snap = feed(new BattleState('kifirniy'), messages);
+    assert.equal(snap.players.length, 2);
+    const p = snap.players.find(row => row.isSelf);
+    assert.equal(p.kills, 1);
+    assert.equal(p.awards.length, 1);
+    assert.equal(p.team, 'ally');
+  }
+});
+
+test('командный чат исправляет сторону после дружественного огня и пересчитывает соседей', () => {
+  const s = new BattleState('Me');
+  const before = feed(s, ['Me (A) damaged Buddy (B)', 'Buddy (B) damaged Foe (C)']);
+  assert.equal(find(before, 'Buddy').team, 'enemy');
+  s.ingestChat({ sender: 'Buddy', mode: 'Team' });
+  const after = s.snapshot();
+  assert.equal(find(after, 'Buddy').team, 'ally');
+  assert.equal(find(after, 'Foe').team, 'enemy');
+  assert.equal(after.teamConflicts, 1);
+  assert.equal(s.snapshot().teamConflicts, after.teamConflicts);
+});
+
+test('равные противоречивые свидетельства оставляют сторону неизвестной', () => {
+  const s = new BattleState('Me');
+  feed(s, ['Me (A) damaged Pilot (B)']);
+  s.applyPeerAnchor({ allies: ['Me', 'Pilot'] });
+  assert.equal(find(s.snapshot(), 'Pilot').team, 'unknown');
+  s.ingestChat({ sender: 'Pilot', mode: 'Team' });
+  assert.equal(find(s.snapshot(), 'Pilot').team, 'ally');
+  s.reset();
+  assert.equal(find(feed(s, ['Pilot (B) has crashed']), 'Pilot').team, 'unknown');
+});
+
+test('разные знаки, пробелы и окончания ников не объединяют игроков', () => {
+  const s = new BattleState('Pilot_1');
+  const snap = feed(s, ['Pilot_1 (A) destroyed Pilot1 (B)', 'Red Fox (A) destroyed Fox (B)']);
+  assert.equal(snap.players.length, 4);
+  assert.equal(find(snap, 'Pilot1').team, 'enemy');
+});
+
+test('отряд по короткому нику узнаёт клан-тег, регистр и игровой значок', () => {
+  const s = new BattleState();
+  s.setKnownPlayers({ squad: ['Pilot'] });
+  const snap = feed(s, ['[TAG] ⋇PILOT (A) destroyed Target (B)']);
+  assert.equal(find(snap, 'Target').team, 'enemy');
+  assert.deepEqual(snap.squadMissing, []);
+});
+
+test('разбился через секунду после сбития на том же самолёте — одна потеря', () => {
+  const snap = feed(new BattleState(), [
+    'Foe (MiG-21) сбил Pilot (F-4)',
+    'Pilot (F-4) разбился',
+  ]);
+  const pilot = find(snap, 'Pilot');
+  assert.equal(pilot.deaths, 1);
+  assert.equal(pilot.sorties.length, 1);
+});
+
+test('награда после гибели не открывает новый вылет', () => {
+  const snap = feed(new BattleState(), [
+    'Foe (MiG-21) сбил Pilot (F-4)',
+    'Pilot (F-4) нанёс последний удар!',
+  ]);
+  const pilot = find(snap, 'Pilot');
+  assert.equal(pilot.sorties.length, 1);
+  assert.equal(pilot.status, 'dead');
+  assert.equal(pilot.awards.length, 1);
+});
+
+test('значок в строке урона не отделяет игрока от его команды', () => {
+  const snap = feed(new BattleState('Pilot'), [
+    'Pilot (F-4) уничтожил A (MiG-21)',
+    '⋇Pilot (F-4) повредил B (MiG-21)',
+  ]);
+  assert.equal(find(snap, 'B').team, 'enemy');
+});
+
 test('считает убийства, смерти и историю техники', () => {
   const s = new BattleState('Me');
   const snap = feed(s, [

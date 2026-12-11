@@ -226,12 +226,10 @@ class WtClient extends EventEmitter {
       const mapChanged = this.mapSignature !== null && signature !== this.mapSignature;
       if (gap >= IDLE_NEW_BATTLE_MS || (this.idleSince && mapChanged)) {
         this.beginNewBattle();
+        this.skipHistory = true;
       }
-      // Вернулись в бой — всё, что уже лежит в журнале, относится к прошлым
-      // боям: свои события новая катка ещё не успела записать. Пропускаем их.
-      // Для респавна это безвредно: те записи уже прочитаны, курсор лишь
-      // подтверждает достигнутое.
-      if (this.idleSince) this.skipHistory = true;
+      // После короткого экрана выбора читаем с прежнего курсора: за паузу
+      // в том же бою могли появиться новые записи.
       this.idleSince = null;
       this.inBattle = true;
       this.mapSignature = signature;
@@ -290,8 +288,14 @@ class WtClient extends EventEmitter {
     if (!this.started) {
       this.started = true;
       let start = 0;
-      for (let i = 1; i < damage.length; i++) {
-        if (typeof damage[i]?.time === 'number' && damage[i].time < damage[i - 1].time) start = i;
+      let latest = -1;
+      for (let i = 0; i < damage.length; i++) {
+        const time = damage[i]?.time;
+        if (typeof time !== 'number') continue;
+        if (time < latest - TIME_DROP_TOLERANCE) {
+          start = i;
+          latest = time;
+        } else latest = Math.max(latest, time);
       }
       const prev = damage[start - 1];
       if (prev && typeof prev.id === 'number') this.lastDmg = prev.id;

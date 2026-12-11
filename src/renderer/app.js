@@ -280,66 +280,6 @@ function playersTable(players) {
   return table;
 }
 
-/**
- * Неопознанных разводим по группам связей: внутри группы точно известно, кто
- * против кого, неизвестно лишь, какая из сторон моя. Как только появится связь
- * с моей командой, группа целиком переедет в «Свои» и «Противники».
- */
-function unknownGroups(players) {
-  const wrap = el('div');
-  const byComponent = new Map();
-  for (const p of players) {
-    if (!byComponent.has(p.component)) byComponent.set(p.component, []);
-    byComponent.get(p.component).push(p);
-  }
-
-  // Одиночки — те, кто ни с кем ещё не пересёкся.
-  const loners = [];
-  const groups = [];
-  for (const [, list] of byComponent) {
-    if (list.length < 2) loners.push(...list);
-    else groups.push(list);
-  }
-  groups.sort((a, b) => b.length - a.length);
-
-  // Объяснение сверху, а не в подсказке под вопросиком: «Группа 2: сторона A»
-  // без него не значит ничего, и человек справедливо не понимает, что ему
-  // показали и почему это длится.
-  wrap.append(el('p', 'muted footnote', t('battle.unknownHint')));
-
-  groups.forEach((list, i) => {
-    const sideA = list.filter((p) => p.side === 0);
-    const sideB = list.filter((p) => p.side === 1);
-    if (!sideA.length || !sideB.length) {
-      // Все на одной стороне — просто список, делить нечего.
-      wrap.append(el('div', 'section-title', t('battle.group', { n: i + 1 })), playersTable(list));
-      return;
-    }
-    wrap.append(el('div', 'section-title', t('battle.pair', { n: i + 1 })));
-    const split = el('div', 'split');
-    for (const [label, rows] of [
-      [t('battle.pairSideA'), sideA],
-      [t('battle.pairSideB'), sideB],
-    ]) {
-      const side = el('div', 'side');
-      side.append(
-        el('div', 'side-title', t('battle.sideTitle', { label, n: rows.length })),
-        playersTable(rows)
-      );
-      split.append(side);
-    }
-    wrap.append(split);
-  });
-
-  if (loners.length) {
-    wrap.append(
-      el('div', 'section-title', t('battle.loners', { n: loners.length })),
-      playersTable(loners)
-    );
-  }
-  return wrap;
-}
-
 function renderBattle(state) {
   const isNewBattle = lastState && state.startedAt !== lastState.startedAt;
   lastState = state;
@@ -392,7 +332,7 @@ function renderBattle(state) {
   $('unknownBox').hidden = unknown.length === 0;
   if (unknown.length) {
     $('unknownTitle').textContent = t('battle.unknownTeamCount', { n: unknown.length });
-    $('unknownBody').replaceChildren(unknownGroups(unknown));
+    $('unknownBody').replaceChildren(playersTable(unknown));
   }
 
   if (!nickDirty && document.activeElement !== $('nick')) $('nick').value = state.selfNick || '';
