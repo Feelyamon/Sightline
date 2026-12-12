@@ -72,7 +72,7 @@ const SELF_DEATH_PATTERNS = [
 // проверяется раньше NOISE_PATTERNS. Техники в этих строках нет, только ник.
 const LEFT_PATTERNS = [
   /потерял(?:а)? связь/i,
-  /\bhas lost connection\b/i,
+  /\bhas (?:lost connection|disconnected)\b/i,
   /покинул(?:а)? бой/i,
   /\bhas left the battle\b/i,
 ];
@@ -137,7 +137,6 @@ const NOISE_PATTERNS = [
   /\bis capturing\b/i,
   /\bhas been captured\b/i,
   /\bhas connected\b/i,
-  /\bhas disconnected\b/i,
   /\bhas won\b/i,
   // Награды приходят как «Ник (Техника) получил "Снайпер"» — кавычки обязательны,
   // иначе шаблон съел бы обычные фразы. Встречено в живом бою.

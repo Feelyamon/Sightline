@@ -119,8 +119,8 @@ function schedulePush() {
  * @param {boolean} [opts.final] - бой точно закончился, можно отправлять
  */
 function persistBattle({ final = false } = {}) {
-  if (!battle) return;
-  const snapshot = battle.snapshot();
+  if (!battle?.canRecord()) return;
+  const snapshot = battle.snapshot({ includeChatOnly: false });
   if (!snapshot.players.length) return;
 
   const opts = {
@@ -343,6 +343,7 @@ function startClient() {
   });
 
   client.on('mission', (mission) => {
+    battle.observeMission(mission);
     // 'running' — бой идёт; результат появляется в конце и держится до записи.
     const parsed = classifyResult(mission.status);
     if (parsed === 'win' || parsed === 'loss') battleResult = parsed;
@@ -443,8 +444,8 @@ function stopLive() {
 }
 
 async function pushLive() {
-  if (!account.isSignedIn || status.status !== 'battle') return;
-  const snap = battle.snapshot();
+  if (!account.isSignedIn || status.status !== 'battle' || !battle.canRecord()) return;
+  const snap = battle.snapshot({ includeChatOnly: false });
   if (!snap.players.length) return;
 
   try {
@@ -483,12 +484,12 @@ async function pushLive() {
 }
 
 function schedulePeers() {
-  if (!account.isSignedIn || peersTimer) return;
+  if (!account.isSignedIn || peersTimer || !battle.canRecord()) return;
   const current = peerRequest.begin(account, battle);
   peersTimer = setTimeout(async () => {
     peersTimer = null;
-    if (!current()) return;
-    const nicks = battle.snapshot().players.map((p) => p.nick);
+    if (!current() || !battle.canRecord()) return;
+    const nicks = battle.snapshot({ includeChatOnly: false }).players.map((p) => p.nick);
     const fresh = nicks.filter((n) => !peersAsked.has(n));
     if (!fresh.length) return;
     for (const n of nicks) peersAsked.add(n);
@@ -592,11 +593,11 @@ function startFriends() {
 
   friends.start(() => {
     const snap = battle.snapshot();
-    const me = snap.players.find((p) => p.isSelf);
+    const me = battle.canRecord() && snap.players.find((p) => p.isSelf);
     return {
       // «Не в сети» не отправляем никогда — см. friends.js. Пока программа
       // работает, человек как минимум в ангаре.
-      status: status.status === 'battle' ? 'battle' : 'hangar',
+      status: status.status === 'battle' && battle.canRecord() ? 'battle' : 'hangar',
       kills: me?.kills || 0,
       deaths: me?.deaths || 0,
       assists: me?.assists || 0,

@@ -29,8 +29,7 @@ function headRow(keys, { num = [], nick = [] } = {}) {
 }
 
 const STATUS_KEY = { battle: 'status.battle', idle: 'status.idle', offline: 'status.offline' };
-// «Уничтожен» само по себе читается как «выбыл из боя навсегда», поэтому
-// добавлено «выбирает»: игрок жив, он в ангаре выбирает следующую машину.
+// Потеря машины и отключение игрока — разные события.
 const PLAYER_STATUS = {
   alive: ['player.alive', 'alive'],
   dead: ['player.dead', 'dead'],
@@ -148,7 +147,7 @@ function vehicleNode(name, cls, { dead = false } = {}) {
  */
 function vehiclesCell(p) {
   const td = el('td');
-  const sorties = p.sorties.filter((s) => s.vehicle);
+  const sorties = p.vehicleSummary ?? p.sorties.filter((s) => s.vehicle);
   if (!sorties.length) {
     td.className = 'muted';
     td.textContent = t(p.status === 'left' ? 'player.leftNoSortie' : 'player.idle');
@@ -168,7 +167,7 @@ function vehiclesCell(p) {
       `chip${s.destroyed ? ' destroyed' : ''}${isEnded ? ' ended' : ''}${isCurrent ? ' current' : ''}`
     );
     chip.append(vehicleNode(s.label || s.vehicle, s.class, { dead: s.destroyed }));
-    if (s.kills > 0) chip.append(el('b', null, `×${s.kills}`));
+    if (s.kills > 0) chip.append(el('b', null, ` · ${t('col.kills')}: ${s.kills}`));
     const state = t(
       s.destroyed
         ? 'tip.sortDestroyed'
@@ -178,7 +177,7 @@ function vehiclesCell(p) {
             ? 'tip.sortEnded'
             : 'tip.sortAlive'
     );
-    // В подсказке — полное имя из игры со служебными символами и смысл ×N.
+    // В подсказке — полное имя из игры со служебными символами и сумма фрагов.
     chip.title = `${s.vehicle}\n${state}\n${t('tip.sortFrags', { n: s.kills })}`;
     wrap.append(chip);
   });
@@ -253,7 +252,8 @@ function playersTable(players) {
     const st = el('td');
     st.append(el('span', `badge ${cls}`, t(labelKey)));
 
-    const assists = el('td', 'num', String(p.assists || 0));
+    const unknown = p.status === 'unknown' && !p.sorties.length;
+    const assists = el('td', 'num', unknown ? '—' : String(p.assists || 0));
     assists.title = t('tip.assists');
 
     // Награды за бой — те, что игра пишет в кил-фид.
@@ -267,8 +267,8 @@ function playersTable(players) {
 
     tr.append(
       nick,
-      el('td', 'num', String(p.kills)),
-      el('td', 'num', String(p.deaths)),
+      el('td', 'num', unknown ? '—' : String(p.kills)),
+      el('td', 'num', unknown ? '—' : String(p.deaths)),
       assists,
       awardsCell,
       st,

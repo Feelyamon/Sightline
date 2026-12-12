@@ -9,7 +9,7 @@ const { WtClient } = require('../src/main/wt-client');
  * Поднимает подставной сервер вместо игры. Журнал задаётся снаружи, чтобы
  * воспроизвести скользящее окно и стык боёв — то, на чём ломалась смена боя.
  */
-function fakeGame(getDamage, isValid = () => true) {
+function fakeGame(getDamage, isValid = () => true, extra = {}) {
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     if (req.url.startsWith('/map_info')) {
@@ -17,7 +17,9 @@ function fakeGame(getDamage, isValid = () => true) {
     } else if (req.url.startsWith('/mission')) {
       res.end(JSON.stringify({ status: isValid() ? 'running' : 'success' }));
     } else if (req.url.startsWith('/hudmsg')) {
-      res.end(JSON.stringify({ events: [], damage: getDamage() }));
+      res.end(JSON.stringify({ events: extra.events || [], damage: getDamage() }));
+    } else if (req.url.startsWith('/gamechat')) {
+      res.end(JSON.stringify(extra.chat || []));
     } else {
       res.end('{}');
     }
@@ -180,4 +182,25 @@ test('запуск посреди сессии не втягивает пред�
 
   await client.tick();
   assert.deepEqual(seen, [302, 303], 'записи прошлого боя пропущены');
+});
+
+test('8111: команда до первого фрага, дубли чата и отдельный канал отключений', async t => {
+  const extra = {chat:[{id:7, mode:'Team',sender:'Buddy',msg:'private'}],events:[]};
+  const server = await fakeGame(() => [], () => true, extra);
+  t.after(() => server.close());
+  const client = new WtClient({port:server.address().port});
+  const battle = new (require('../src/main/battle-state').BattleState)();
+  let chats = 0;
+  client.on('chat', entry => {
+    assert.equal(entry.msg,undefined);
+    chats++;
+    battle.ingestChat(entry);
+  });
+  client.on('damage', entry => battle.ingest(entry));
+  await client.tick();
+  assert.equal(battle.snapshot().players[0].team,'ally');
+  extra.events.push({id:9,time:8,msg:'Buddytd! kd?NET_PLAYER_DISCONNECT_FROM_GAME'});
+  await client.tick();
+  assert.equal(battle.snapshot().players[0].status,'left');
+  assert.equal(chats,1);
 });

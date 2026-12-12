@@ -107,9 +107,8 @@ class ParityUnionFind {
 // Маска возможных сторон: 1 — своя, 2 — чужая, 3 — есть доводы за обе.
 // Обходим слой за слоем от известных союзников. На одном расстоянии
 // учитываем все пути до передачи результата следующему слою.
-function inferSides(links, allies) {
+function spreadSides(links, layer) {
   const sides = new Map();
-  let layer = new Map([...allies].map(nick => [nick, 1]));
   while (layer.size) {
     for (const [nick, mask] of layer) sides.set(nick, mask);
     const next = new Map();
@@ -122,6 +121,31 @@ function inferSides(links, allies) {
       }
     }
     layer = next;
+  }
+  return sides;
+}
+
+function inferSides(links, allies, enemies, damage) {
+  const anchors = new Map([...allies].map(nick => [nick, 1]));
+  for (const nick of enemies) if (!allies.has(nick)) anchors.set(nick, 2);
+  const sides = spreadSides(links, anchors);
+  // Prefer paths with no damage edges. Cross at most one weak edge,
+  // only with another combat link or a second matching witness.
+  const seeds = new Map();
+  for (const [nick, contacts] of damage) {
+    if (sides.has(nick)) continue;
+    const witnesses = [...contacts].filter(other => sides.has(other));
+    if (!witnesses.length) continue;
+    const vote = sides.get(witnesses[0]);
+    if (vote === 3 || witnesses.some(other => sides.get(other) !== vote)) {
+      seeds.set(nick, 3);
+    } else if (witnesses.length > 1 || links.has(nick) || links.has(witnesses[0])) {
+      seeds.set(nick, vote === 1 ? 2 : 1);
+    }
+  }
+  if (seeds.size) {
+    const inferred = spreadSides(links, seeds);
+    for (const [nick, mask] of inferred) if (!sides.has(nick)) sides.set(nick, mask);
   }
   return sides;
 }
@@ -155,6 +179,10 @@ class BattleState {
     this.unparsed = [];
     // Ники, замеченные в командном чате: он виден только своей команде.
     this.chatAllies = new Set();
+    this.chatEnemies = new Set();
+    this.missionKind = 'unknown';
+    this.damageLinks = new Map();
+    this.lastFatal = new Map();
     // Отряд виден только по чату: игра списком его не отдаёт. Значит, набор
     // заведомо неполный — молчаливый сокомандник в него не попадёт.
     this.squadMates = new Set();
@@ -163,6 +191,21 @@ class BattleState {
     this.revengeTarget = null;
     this.events = 0;
     this.startedAt = Date.now();
+  }
+
+  observeMission(mission) {
+    if (Array.isArray(mission?.objectives) && mission.objectives.length) this.missionKind = 'mission';
+    else if (mission?.objectives === null && this.missionKind === 'unknown') this.missionKind = 'possibleTest';
+  }
+
+  // Chat and disconnect notifications alone never qualify a session for storage.
+  canRecord() {
+    if (this.missionKind === 'possibleTest') return false;
+    let participants = 0;
+    for (const p of this.players.values()) {
+      if (p.sorties.some(s => s.vehicle) && ++participants >= 2) return true;
+    }
+    return false;
   }
 
   setSelfNick(nick) {
@@ -292,6 +335,7 @@ class BattleState {
   seen(participant, at, { alive = true } = {}) {
     if (!participant || !participant.nick) return null;
     const p = this.player(participant.nick);
+    if (p.status === 'left' && at > p.lastSeen + 2 && participant.vehicle) p.status = 'alive';
     p.lastSeen = at;
 
     const vehicle = participant.vehicle || null;
@@ -372,31 +416,55 @@ class BattleState {
   /**
    * Сообщение из /gamechat. Командный и отрядный чат до чужой команды не
    * доходят, поэтому их отправитель — точно союзник. Общий чат («Все»)
-   * такого не гарантирует и игнорируется.
+   * используется только при явном логическом enemy=true.
    */
   ingestChat(entry) {
-    const mode = String(entry?.mode || '');
-    const sender = String(entry?.sender || '').trim();
-    if (!sender) return false;
+    const mode = String(entry?.mode || '').trim().replace(/^\[|\]$/g, '');
+    const sender = typeof entry?.sender === 'string' ? entry.sender.trim() : '';
+    if (!sender || sender.length > 100 || /[\x00-\x1f]/.test(sender) || isEntityNick(sender)) return false;
 
     // Чат отряда и чат команды различаем: отряд — это те, с кем игрок зашёл
     // в бой сам, а команда набрана подбором. Для доверия к статистике разница
     // принципиальная (см. ПРИЛОЖЕНИЕ V плана), да и в таблице отряд полезно
     // видеть отдельно.
-    const isSquad = /отряд|squad/i.test(mode);
-    const isTeam = isSquad || /команд|team/i.test(mode);
-    if (!isTeam) return false;
-
-    this.chatAllies.add(sender);
-    if (isSquad) this.squadMates.add(sender);
+    const isSquad = /^(?:отряд|squad)$/i.test(mode);
+    const isTeam = isSquad || /^(?:команда|командный|team)$/i.test(mode);
+    const hostile = !isTeam && /^(?:all|global|все|общий)$/i.test(mode) && entry.enemy === true;
+    if ((!isTeam && !hostile) || (isTeam && entry.enemy === true)) return false;
+    const p = this.player(sender);
+    if (hostile) this.chatEnemies.add(p.nick);
+    else this.chatAllies.add(p.nick);
+    if (isSquad) this.squadMates.add(p.nick);
     return true;
   }
 
-  /** Скармливает одну запись из /hudmsg (поле damage). */
+  observeActor(actor, at) {
+    const known = this.players.get(this.matchExisting(actor?.nick));
+    const last = known && this.currentSortie(known);
+    // A projectile already in flight is not evidence of another spawn.
+    if (last?.destroyed && actor?.vehicle && last.vehicle === actor.vehicle && at >= last.to && at - last.to <= 2)
+      return known;
+    return this.seen(actor, at);
+  }
+
+  /** Обрабатывает одну запись журнала. */
   ingest(entry) {
+    const disconnect = /^(.+?)td!\s*kd\?NET_PLAYER_DISCONNECT_FROM_GAME\s*$/i.exec(String(entry?.msg || ''));
+    if (disconnect) {
+      const known = this.players.get(this.matchExisting(disconnect[1]));
+      if (known && (!Number.isFinite(entry.time) || entry.time >= known.lastSeen)) {
+        known.status = 'left';
+        known.lastSeen = entry.time ?? known.lastSeen;
+      }
+      return { type: 'noise' };
+    }
     const at = typeof entry?.time === 'number' ? entry.time : Date.now();
     const parsed = parseMessage(entry?.msg);
     this.events++;
+    // A bare module lacks the enclosing player's nickname and outer parentheses.
+    const moduleOnly = part => part && /^(СОУ|СОЦ|ПУ|РЛС|TELAR|TEL|RADAR)$/iu.test(part.vehicle)
+      && /^(?:IRIS[- ]T|SAMP\/T|Patriot|NASAMS|Buk|Бук|С-300)(?:\s|$)/iu.test(part.nick);
+    if (moduleOnly(parsed.actor) || moduleOnly(parsed.victim) || isEntityNick(parsed.actor?.nick)) return { type: 'noise' };
 
     // «Сбил X (машина)» — значит машина летала. Вертолёт от самолёта глагол
     // не отличает, поэтому пишем самолёт только если шаблоны молчат.
@@ -404,9 +472,22 @@ class BattleState {
       learn(parsed.victim.vehicle, 'plane');
     }
 
+    // A fatal blow, a hit and a shot-down line can all name one loss.
+    if (parsed.victim?.vehicle && Number.isFinite(entry.time)) {
+      const victim = this.matchExisting(parsed.victim.nick) || parsed.victim.nick;
+      const previous = this.lastFatal.get(victim);
+      const fatal = /фатальн|fatal blow|final blow/i.test(parsed.verb || '');
+      if (previous && at >= previous.at && at - previous.at <= 1 &&
+          previous.vehicle === parsed.victim.vehicle &&
+          (parsed.type === 'damage' || (parsed.type === 'kill' && (fatal || previous.fatal)))) {
+        return parsed;
+      }
+      if (parsed.type === 'kill') this.lastFatal.set(victim, { at, fatal, vehicle: parsed.victim.vehicle });
+    }
+
     switch (parsed.type) {
       case 'kill': {
-        const killer = this.seen(parsed.actor, at);
+        const killer = this.observeActor(parsed.actor, at);
         // Дрон или ракета — не потеря машины и не фраг по игроку.
         if (isEntityTarget(parsed.victim)) break;
         const victim = this.seen(parsed.victim, at);
@@ -423,11 +504,14 @@ class BattleState {
       }
       case 'damage': {
         // Счёт не меняем: важна только засветившаяся техника.
-        const attacker = this.seen(parsed.actor, at);
+        const attacker = this.observeActor(parsed.actor, at);
         if (isEntityTarget(parsed.victim)) break;
         const damaged = this.seen(parsed.victim, at);
         if (attacker && damaged && attacker.nick !== damaged.nick) {
-          this.linkTeams(attacker.nick, damaged.nick, 1);
+          for (const [a, b] of [[attacker.nick, damaged.nick], [damaged.nick, attacker.nick]]) {
+            if (!this.damageLinks.has(a)) this.damageLinks.set(a, new Set());
+            this.damageLinks.get(a).add(b);
+          }
           // Запоминаем для ассиста: если жертву добьёт кто-то другой, этот
           // урон превратится в ассист.
           damaged.damagers.add(attacker.nick);
@@ -473,6 +557,7 @@ class BattleState {
         const nick = parsed.victim?.nick;
         if (!nick || isEntityNick(nick)) break;
         const p = this.player(this.matchExisting(nick) || nick);
+        if (at < p.lastSeen) break;
         p.lastSeen = at;
         p.status = 'left';
         break;
@@ -531,7 +616,7 @@ class BattleState {
   }
 
   /** Снапшот для UI. Он маленький — шлём целиком, без диффов. */
-  snapshot() {
+  snapshot({ includeChatOnly = true } = {}) {
     const ref = this.resolveSelf();
 
     // И я, и авторы командного чата привязываются к «моей стороне». Их жертвы
@@ -546,7 +631,7 @@ class BattleState {
     // раньше меня, сразу тянет за собой всех, кого он убил, в противники.
     const squadHere = new Set([...this.squadDisplay.values()].map(n => this.matchExisting(n)).filter(Boolean));
     for (const nick of squadHere) allies.add(nick);
-    const sides = inferSides(this.teamLinks, allies);
+    const sides = inferSides(this.teamLinks, allies, this.chatEnemies, this.damageLinks);
     // Если граф делит известных союзников на две стороны, в этой группе
     // есть противоречие. Считаем один раз независимо от частоты обновления UI.
     const anchorMasks = new Map();
@@ -558,6 +643,7 @@ class BattleState {
 
     const rows = [];
     for (const p of this.players.values()) {
+      if (!includeChatOnly && !p.sorties.length && p.status === 'unknown') continue;
       const sideMask = sides.get(p.nick);
       // Даже без привязки к моей стороне граф знает, кто против кого.
       // Отдаём это, чтобы неопознанных можно было развести на две стороны,
@@ -567,6 +653,7 @@ class BattleState {
       const alive = p.status === 'alive';
       rows.push({
         nick: p.nick,
+        vehicleSummary: summarizeVehicles(p.sorties),
         kills: p.kills,
         deaths: p.deaths,
         assists: p.assists,
@@ -660,6 +747,21 @@ class BattleState {
       startedAt: this.startedAt,
     };
   }
+}
+
+// Only group for display. Keep actual sorties intact for history and stats.
+function summarizeVehicles(sorties) {
+  const groups = new Map();
+  for (const s of sorties) {
+    if (!s.vehicle) continue;
+    const previous = groups.get(s.vehicle);
+    groups.delete(s.vehicle);
+    groups.set(s.vehicle, {
+      ...s, class: classify(s.vehicle), label: displayName(s.vehicle),
+      kills: (previous?.kills || 0) + s.kills,
+    });
+  }
+  return [...groups.values()];
 }
 
 module.exports = { BattleState, ParityUnionFind };

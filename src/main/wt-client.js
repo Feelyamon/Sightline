@@ -240,9 +240,10 @@ class WtClient extends EventEmitter {
     // Исход боя лежит в mission.json: пока идёт бой там "running", а по
     // окончании появляется результат. Точные значения зависят от режима,
     // поэтому строку отдаём как есть, а трактует её battle-result.js.
+    let mission;
     try {
-      const mission = await getJson('/mission.json', { host: this.host, port: this.port });
-      if (mission?.status) this.emit('mission', mission);
+      mission = await getJson('/mission.json', { host: this.host, port: this.port });
+      if (mission?.status || (valid && mission)) this.emit('mission', valid ? mission : { status: mission.status });
     } catch {
       // Не критично: без исхода бой всё равно запишется.
     }
@@ -276,6 +277,7 @@ class WtClient extends EventEmitter {
     // Возврат в бой из ангара: весь накопленный журнал — прошлые бои.
     if (this.skipHistory) {
       this.skipHistory = false;
+      for (const e of events) if (Number.isFinite(e?.id)) this.lastEvt = Math.max(this.lastEvt, e.id);
       this.started = true;
       for (const d of damage) {
         if (typeof d?.id === 'number') this.lastDmg = Math.max(this.lastDmg, d.id);
@@ -320,13 +322,19 @@ class WtClient extends EventEmitter {
       // Время пошло назад — начался следующий бой. Сначала сброс, потом эта
       // запись уходит уже в новое состояние.
       if (typeof d.time === 'number') {
-        if (d.time < this.lastTime - TIME_DROP_TOLERANCE) this.beginNewBattle();
+        if (d.time < this.lastTime - TIME_DROP_TOLERANCE) {
+          this.beginNewBattle();
+          if (mission) this.emit('mission', mission);
+        }
         this.lastTime = Math.max(this.lastTime, d.time);
       }
       this.emit('damage', d);
     }
     for (const e of events) {
-      if (typeof e?.id === 'number') this.lastEvt = Math.max(this.lastEvt, e.id);
+      if (typeof e?.id !== 'number' || e.id <= this.lastEvt) continue;
+      this.lastEvt = e.id;
+      if (/(?:NET_PLAYER_DISCONNECT_FROM_GAME|потерял(?:а)? связь|has lost connection|has disconnected|покинул(?:а)? бой|has left the battle)\s*$/i.test(e.msg))
+        this.emit('damage', e);
     }
 
     // Командный чат виден только своей команде, поэтому его отправители —
@@ -337,9 +345,13 @@ class WtClient extends EventEmitter {
         host: this.host,
         port: this.port,
       });
+      const cursor = this.lastChatId;
       for (const m of Array.isArray(chat) ? chat : []) {
-        if (typeof m?.id === 'number') this.lastChatId = Math.max(this.lastChatId, m.id);
-        if (m?.sender) this.emit('chat', m);
+        if (Number.isFinite(m?.id)) {
+          if (cursor && m.id <= cursor) continue;
+          this.lastChatId = Math.max(this.lastChatId, m.id);
+        }
+        if (m?.sender) this.emit('chat', { sender: m.sender, mode: m.mode, enemy: m.enemy });
       }
     } catch {
       // Чат — приятное дополнение, без него всё работает.

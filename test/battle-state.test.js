@@ -27,7 +27,7 @@ test('значок с неразрывным пробелом заменяет �
 
 test('командный чат исправляет сторону после дружественного огня и пересчитывает соседей', () => {
   const s = new BattleState('Me');
-  const before = feed(s, ['Me (A) damaged Buddy (B)', 'Buddy (B) damaged Foe (C)']);
+  const before = feed(s, ['Me (A) destroyed Buddy (B)', 'Buddy (B) destroyed Foe (C)']);
   assert.equal(find(before, 'Buddy').team, 'enemy');
   s.ingestChat({ sender: 'Buddy', mode: 'Team' });
   const after = s.snapshot();
@@ -39,7 +39,7 @@ test('командный чат исправляет сторону после �
 
 test('равные противоречивые свидетельства оставляют сторону неизвестной', () => {
   const s = new BattleState('Me');
-  feed(s, ['Me (A) damaged Pilot (B)']);
+  feed(s, ['Me (A) destroyed Pilot (B)']);
   s.applyPeerAnchor({ allies: ['Me', 'Pilot'] });
   assert.equal(find(s.snapshot(), 'Pilot').team, 'unknown');
   s.ingestChat({ sender: 'Pilot', mode: 'Team' });
@@ -123,12 +123,14 @@ test('статус: жив, уничтожен, снова жив на ново�
 
 test('вылеты копят фраги отдельно, респавн на той же технике — новый вылет', () => {
   const s = new BattleState('Me');
-  const snap = feed(s, [
+  feed(s, [
     'Foe (Tiger H1) уничтожил A (M4)',
     'Foe (Tiger H1) уничтожил B (M4)',
     'C (ИС-2) уничтожил Foe (Tiger H1)',
-    'Foe (Tiger H1) уничтожил D (M4)',
   ]);
+  // A confirmed new sortie, well past the delayed projectile window.
+  s.ingest({ time: 25, msg: 'Foe (Tiger H1) уничтожил D (M4)' });
+  const snap = s.snapshot();
   const foe = find(snap, 'Foe');
   assert.equal(foe.sorties.length, 2);
   assert.deepEqual(
