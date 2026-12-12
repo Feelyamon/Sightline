@@ -3,8 +3,8 @@
 function key(name) {
   return name.normalize('NFC').trim().toLowerCase()
     .replace(/^[•'⋇]+/u,'')
-    .replace(/^(?:\[[^\]\s]+\]|([=*^.┼\-])[^\s]+?\1)\s*(?=\S)/u,'')
-    .replace(/^⋇/,'').trim();
+    .replace(/^(?:\[[^\]\s]+\]|┾[^\s]+┿|([=*^.┼\-])[^\s]+?\1)\s*(?=\S)/u,'')
+    .replace(/^[⋇⁂]/,'').trim();
 }
 
 // Only well-defined OCR substitutions. Never use general edit distance for IDs.
@@ -18,17 +18,33 @@ function folded(name) {
 function corroborated(row,p,nick) {
   if(row.team!==p.team || !['ally','enemy'].includes(p.team) ||
     !row.name || !/^[а-яё ]{8,}$/u.test(nick)) return false;
-  const tag=s=>s.trim().toLowerCase().match(/^(?:\[[^\]\s]+\]|([=*^.┼-])[^\s]+?\1)(?=\s)/u)?.[0];
+  const tag=s=>s.trim().toLowerCase().match(/^(?:\[[^\]\s]+\]|([=*^.┼-])[^\s]+?\1)/u)?.[0];
   const clan=tag(p.nick);
   if(!clan || tag(row.name)!==clan) return false;
-  const visual=s=>folded(s).replace(/ы/gu,'b1').replace(/б/gu,'6')
-    .replace(/ф/gu,'φ').replace(/г/gu,'r');
+  const visual=s=>folded(s).replace(/\s/g,'').replace(/ы|b[i1]/gu,'b1').replace(/б/gu,'6')
+    .replace(/[ф中]/gu,'φ').replace(/г/gu,'r');
   if(visual(key(row.name))!==visual(nick)) return false;
   return (row.aliases || []).some(alias=>{
-    const alt=key(alias);
-    return tag(alias)===clan && /^[а-яё ]+$/u.test(alt) && alt.length===nick.length &&
-      [...alt].filter((c,i)=>c!==nick[i]).length===1;
+    const alt=key(alias).replace(/\s/g,'');
+    const compact=nick.replace(/\s/g,'');
+    return tag(alias)===clan && /^[а-яё ]+$/u.test(alt) && alt.length===compact.length &&
+      [...alt].filter((c,i)=>c!==compact[i]).length===1;
   });
+}
+
+// Compare the entire clan and player string, retaining all digits.
+function sameTaggedName(name,p) {
+  const parts=p.nick.trim().match(/^(?:\[([^\]\s]+)\]|([=*^.\-])([^\s]+?)\2|[┾┼]([^\s]+)[┿┼])\s+(.+)$/u);
+  if(!parts) return false;
+  const clan=(parts[1] || parts[3] || parts[4]).toLowerCase();
+  const compact=s=>s.toLowerCase().replace(/[\s_]/gu,'');
+  const raw=name.toLowerCase().replace(/^[\[\-=*^.┼┾]+/u,'');
+  if(!raw.startsWith(clan)) return false;
+  const body=raw.slice(clan.length).replace(/^[\]\-=*^.┼┿\s]+/u,'');
+  const expected=compact(key(p.nick));
+  if(expected.length<3) return false;
+  if(compact(body)===expected) return true;
+  return /^[⋇⁂]/u.test(parts[5]) && compact(body.replace(/^[aк]\s+/u,''))===expected;
 }
 
 function score(row,p) {
@@ -40,11 +56,25 @@ function score(row,p) {
     const value=key(name);
     if(value===nick) return 3;
     if(nick.length>=6 && folded(nick)===folded(value)) best=2;
+    if(row.team===p.team && row.team!=='unknown') {
+      const compact=nick.replace(/[ _]/g,'');
+      if(sameTaggedName(name,p) ||
+        (compact.length>=8 && compact===value.replace(/[ _]/g,''))) best=2;
+    }
     // The game renders a stylised clan delimiter as a cross or arrow.
     if(nick.length>=6 && p.nick.startsWith('┼') &&
       value===p.nick.toLowerCase().replace(/[┼\s]/gu,'')) best=2;
   }
   return best || (corroborated(row,p,nick) ? 1 : 0);
+}
+
+function previewVehicle(row,player) {
+  if(row.team!=='ally' || !row.vehicle || player.team!=='ally' ||
+    player.status==='left' || player.lastSeen>row.observedAt) return;
+  const normalize=s=>folded(s).replace(/[^a-zа-я0-9]/gu,'');
+  const last=(player.vehicleSummary || player.sorties || []).at(-1);
+  if(last && [last.vehicle,last.label].some(v=>v && normalize(v)===normalize(row.vehicle))) return;
+  player.tabVehicle=row.vehicle;
 }
 
 function uniqueBest(list) {
@@ -69,14 +99,25 @@ function tabView(snapshot, rows, status) {
         match.team=row.team;
         match.fromTab=true;
       }
+      previewVehicle(row,match);
     } else {
       const nick=row.self && snapshot.selfNick ? snapshot.selfNick : row.name;
       extras.push({nick,team:row.team,isSelf:row.self,tabOnly:true,
         status:'unknown',sorties:[],awards:[],kills:0,deaths:0,assists:0});
+      previewVehicle(row,extras.at(-1));
     }
   });
   view.tabCount=rows.length;
-  view.unmatched=players.filter(p=>!used.has(p));
+  // Hide only empty chat aliases with one confirmed console owner.
+  function duplicateAlias(p) {
+    if(!/@live$/i.test(p.nick) || p.status!=='unknown' || p.isSelf || p.kills ||
+      p.deaths || p.assists || p.sorties?.length || p.awards?.length) return false;
+    const base=key(p.nick.slice(0,-5));
+    const owners=players.filter(q=>key(q.nick)===base);
+    return owners.length===1 && used.has(owners[0]) && owners[0].team===p.team &&
+      /(?:^|\s)[⋇⁂]/u.test(owners[0].nick);
+  }
+  view.unmatched=players.filter(p=>!used.has(p) && !duplicateAlias(p));
   view.players=players.filter(p=>used.has(p)).concat(extras);
   return view;
 }

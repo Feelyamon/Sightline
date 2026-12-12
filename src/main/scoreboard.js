@@ -14,6 +14,30 @@ function candidate(row, words) {
   return name.length <= 70 && /[\p{L}\p{N}]/u.test(name) ? name : '';
 }
 
+function vehicleWords(row,words) {
+  return words.filter(w=>w.x>=428 && w.x+w.width<=605 &&
+    Math.abs(w.y+w.height/2-row.y)<=10).sort((a,b)=>a.x-b.x)
+    .map(w=>w.text).join(' ').trim();
+}
+
+function vehicleLabel(en,ru) {
+  // Prefer a coherent Cyrillic designation over mixed Latin OCR artefacts.
+  const useRu=/^(?:[а-яё]{4,}(?:\s|$)|[а-яё]{1,4}-\d)/iu.test(ru) &&
+    !/^[A-Z][a-z]{2,}\s/.test(en);
+  const name=(useRu ? ru : en || ru).replace(/^[@◎◉]+/u,'').trim();
+  if((!en && /^[а-яё]{1,3}$/u.test(name)) || name.length>40 || !/[a-zа-яё]{2}|[a-zа-яё]-?\d/iu.test(name)) return '';
+  return name.replace(/^т-(\d)О/iu,(_,d)=>'Т-'+d+'0').replace(/^т-/u,'Т-')
+    .replace(/^миг-/u,'МиГ-').replace(/\(p\)$/u,'(P)').replace(/(\dR)l$/u,'$1I');
+}
+
+function vehicleMask(row,raw,width) {
+  const mask=[];
+  for(let dy=-9;dy<=10;dy++) for(let x=430;x<602;x++) {
+    if(raw[(row.y+dy-200)*width+x]>95) mask.push((dy+9)*172+x-430);
+  }
+  return mask;
+}
+
 function monitor(exe, publish, args = [String(process.pid)]) {
   const child = spawn(exe, args, {windowsHide:true, stdio:['pipe','pipe','ignore']});
   const track = trackTable();
@@ -46,6 +70,16 @@ function monitor(exe, publish, args = [String(process.pid)]) {
       if (!table) { child.stdin.write('\n'); return say('miss'); }
       const {matches,added}=track(table);
       for (const {from,to} of matches) Object.assign(to,{name:from.name,aliases:from.aliases});
+      for(const row of table.rows) if(row.side==='left') {
+        row.ink=vehicleMask(row,raw,width);
+        if(row.ink.length<24) row.vehicle='';
+      }
+      for(const {from,to} of matches) if(to.ink && to.vehicle===undefined) {
+        const previous=new Set(from.ink);
+        const overlap=to.ink.filter(i=>previous.has(i)).length;
+        if(2*overlap>=0.95*(from.ink.length+to.ink.length)) to.vehicle=from.vehicle;
+      }
+      const vehicles=table.rows.filter(r=>r.ink && r.vehicle===undefined);
       // The yellow player name is distinct from blue allies and green squad.
       for (const row of table.rows) {
         let gold=0;
@@ -57,8 +91,8 @@ function monitor(exe, publish, args = [String(process.pid)]) {
       recognition=require('./tab-ocr').recognize(added,raw,width,()=>active)
         .then(()=>true,()=>false);
       words=[];
-      child.stdin.write(added.map(r=>r.y*width+r.x).join(',')+'\n');
-      if (added.length) { count++; return say('reading'); }
+      child.stdin.write(added.map(r=>r.y*width+r.x).concat(vehicles.map(r=>r.y*width+430)).join(',')+'\n');
+      if (added.length || vehicles.length) { count++; return say('reading'); }
       line='done';
     }
     if (line.startsWith('word ') || line.startsWith('ru ')) {
@@ -72,9 +106,12 @@ function monitor(exe, publish, args = [String(process.pid)]) {
         r.name=names[0] || '';
         r.aliases=[...new Set(names.slice(1))];
       }
+      for(const r of pending) if(r.ink && r.vehicle===undefined) {
+        r.vehicle=vehicleLabel(vehicleWords(r,words),vehicleWords(r,russian));
+      }
       const own=pending.filter(r=>r.gold);
       const rows=pending.map(r=>({
-        name:r.name, aliases:r.aliases, self:own.length===1 && r===own[0],
+        name:r.name, vehicle:r.vehicle, aliases:r.aliases, self:own.length===1 && r===own[0],
         team:own.length===1 ? (r.side===own[0].side?'ally':'enemy') : 'unknown'
       }));
       pending=null;
@@ -91,4 +128,4 @@ function monitor(exe, publish, args = [String(process.pid)]) {
   return {stop, get passes(){return count;}};
 }
 
-module.exports={monitor,candidate};
+module.exports={monitor,candidate,vehicleLabel};

@@ -84,10 +84,10 @@ class Scoreboard {
     var bytes=new byte[w*h*4];
     bitmap.CopyToBuffer(bytes.AsBuffer());
     if(!HasHeader(bytes,w)){Console.WriteLine("miss");return;}
-    // Only header marks and name columns, in memory.
+    // Only header marks, vehicle and name columns, in memory.
     byte[] plane=new byte[w*840];
     for(int y=200;y<1040;y++){
-      int start=y<540?0:633, end=y<540?w:1287;
+      int start=y<540?0:430, end=y<540?w:1287;
       for(int x=start;x<end;x++){
         int i=(y*w+x)*4;
         plane[(y-200)*w+x]=Math.Max(bytes[i],Math.Max(bytes[i+1],bytes[i+2]));
@@ -105,13 +105,19 @@ class Scoreboard {
     if(String.IsNullOrEmpty(request))return;
     if(engine==null)engine=OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US")) ?? OcrEngine.TryCreateFromUserProfileLanguages();
     if(russian==null)russian=OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("ru-RU"));
-    // Only selected name cells reach Windows OCR. No chat, desktop or other apps.
+    // Only selected name and allied vehicle cells reach Windows OCR. No chat, desktop or other apps.
     var band=new byte[w*h*4];
     foreach(var part in request.Split(',')){
       int pos=int.Parse(part),x=pos%w,y=pos/w;
-      if((x!=633 && x!=989)||y<210||y>=h-13)throw new ArgumentException();
-      for(int j=y-9;j<=y+13;j++)
-        Array.Copy(bytes,(j*w+x)*4,band,(j*w+x)*4,308*4);
+      if((x!=430 && x!=633 && x!=989)||y<210||y>=h-13)throw new ArgumentException();
+      for(int j=y-9;j<=y+13;j++){
+        if(x!=430) Array.Copy(bytes,(j*w+x)*4,band,(j*w+x)*4,308*4);
+        else for(int col=0;col<172;col++){
+          int i=(j*w+x+col)*4;
+          int light=Math.Max(bytes[i],Math.Max(bytes[i+1],bytes[i+2]));
+          band[i]=band[i+1]=band[i+2]=(byte)Math.Max(0,Math.Min(255,(light-65)*2));
+        }
+      }
     }
     using(var crop=SoftwareBitmap.CreateCopyFromBuffer(band.AsBuffer(),BitmapPixelFormat.Bgra8,w,h,BitmapAlphaMode.Ignore)){
       foreach(var reader in new[]{engine,russian}){

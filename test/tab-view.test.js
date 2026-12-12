@@ -52,3 +52,32 @@ test('two OCR readings restore a Cyrillic log row only with matching clan and si
   assert.equal(view([row,row]).unmatched.length,1);
   assert.equal(view([row],[{...player,team:'unknown'}]).unmatched.length,1);
 });
+
+test('mixed scripts, missing tag spaces, platform icons and clan separators',()=>{
+  const players=['-3Rch- Рыбка Фугу','[NRDS] ⁂Romario9860','Romario9860@live','-GHWK- JoKeR_TaSHa_69','-wtbt- 全 无 敌','=WLB= 我爱伊雷娜','┾GRYF┿ john_jasielec'].map((nick,i)=>({nick,team:[0,1,2,6].includes(i)?'ally':'enemy',status:i===2?'unknown':'alive',kills:i===2?0:1}));
+  const rows=['-3Rch-Pbi6ka中yry','[NRDS] A Romario9860','-GHWK- JoKeR TaSHa 69','-wtbt-全无敌','=WLB-我爱伊雷娜','GRYF john jasielec']
+    .map((name,i)=>({name,team:[0,1,5].includes(i)?'ally':'enemy'}));
+  rows[0].aliases=['-3Rch- Рыбка Фуру'];
+  const v=tabView({players},rows,'ok');
+  assert.deepEqual(v.unmatched,[]);
+  assert.equal(v.players.filter(p=>p.kills===1).length,6);
+  rows[2].name='-GHWwK- JoKeR TaSHa 69';
+  assert.deepEqual(tabView({players},rows,'ok').unmatched,[]);
+  players[2].kills=1;
+  assert.deepEqual(tabView({players},rows,'ok').unmatched,[players[2]]);
+  rows[2].name='-GHWK- JoKeR TaSHa 68';
+  assert.ok(tabView({players},rows,'ok').unmatched.some(p=>p.nick===players[3].nick));
+});
+
+test('vehicle preview is local and never credits earlier kills to a new vehicle',()=>{
+  const player={nick:'Pilot',team:'ally',status:'dead',lastSeen:9,sorties:[{vehicle:'A1',kills:2}]};
+  const rows=[{name:'Pilot',team:'ally',vehicle:'B2',observedAt:10},
+    {name:'New',team:'ally',vehicle:'C3'},{name:'Other',team:'enemy',vehicle:'D4'}];
+  const v=tabView({players:[player]},rows,'ok');
+  assert.deepEqual(v.players.map(p=>p.tabVehicle),['B2','C3',undefined]);
+  assert.equal(v.players[0].status,'dead');
+  assert.equal(player.tabVehicle,undefined);
+  assert.equal(player.sorties.length,1);
+  for(const change of [{lastSeen:11},{status:'left'},{sorties:[{vehicle:'B2'}]}])
+    assert.equal(tabView({players:[{...player,...change}]},rows,'ok').players[0].tabVehicle,undefined);
+});

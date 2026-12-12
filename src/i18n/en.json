@@ -1,8 +1,8 @@
 {
   "settings.readTab": "Read Tab scoreboard (experimental)",
   "settings.readTabHint": "Hold Tab in battle. The game window is processed in memory only, never saved or uploaded. 1920 × 1080.",
-  "tabRead.total": "Tab roster {n}",
-  "tabRead.unmatched": "Battle log entries unmatched in Tab — {n}",
+  "tabRead.total": "{n} players",
+  "tabRead.unmatched": "Other battle events — {n}",
   "tabRead.fallback": "Tab · using system OCR only.",
   "tabRead.ready": "Hold Tab for one second in battle.",
   "tabRead.reading": "Tab · reading…",

@@ -76,7 +76,10 @@ function updateTab() {
   if (tabReader) return;
   tabReader = monitor(tabExe, (state,rows) => {
     tabStatus = state;
-    if (rows) tabRows = rows;
+    if (rows) {
+      const observedAt=battle.snapshot().clock;
+      tabRows=rows.map(row=>({...row,observedAt}));
+    }
     schedulePush();
   });
 }

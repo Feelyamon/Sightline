@@ -148,8 +148,9 @@ function vehicleNode(name, cls, { dead = false } = {}) {
 function vehiclesCell(p) {
   const td = el('td');
   const sorties = p.vehicleSummary ?? p.sorties.filter((s) => s.vehicle);
-  if (!sorties.length) {
+  if (!sorties.length && !p.tabVehicle) {
     td.className = 'muted';
+    if(p.tabOnly) return td;
     td.textContent = t(p.status === 'left' ? 'player.leftNoSortie' : 'player.idle');
     return td;
   }
@@ -181,6 +182,12 @@ function vehiclesCell(p) {
     chip.title = `${s.vehicle}\n${state}\n${t('tip.sortFrags', { n: s.kills })}`;
     wrap.append(chip);
   });
+  if(p.tabVehicle) {
+    const chip=el('span','chip');
+    chip.append(el('span','veh-name',p.tabVehicle));
+    chip.title=p.tabVehicle+' · '+t('tabRead.local');
+    wrap.append(chip);
+  }
   td.append(wrap);
   return td;
 }
@@ -227,7 +234,7 @@ function playersTable(players, journal=false) {
       label.title = t('tabRead.local');
       nick.append(label);
       tr.append(nick, ...Array.from({ length: 4 }, () => el('td','num','—')),
-        el('td','muted','Tab'), el('td','muted','—'));
+        el('td'), vehiclesCell(p));
       tbody.append(tr);
       continue;
     }
@@ -297,8 +304,6 @@ function renderBattle(state) {
   lastState = state;
   if (isNewBattle) dossierCache = {};
   ensureDossier(state.players.concat(state.unmatched || []).filter(p=>!p.tabOnly).map((p) => p.nick));
-  $('tabReadStatus').hidden = !state.tabStatus;
-  $('tabReadStatus').textContent = state.tabStatus ? t(`tabRead.${state.tabStatus}`) : '';
 
   $('dot').className = `dot ${state.status || 'offline'}`;
   // Строка состояния теперь всегда про игру и только про игру. Прежняя
