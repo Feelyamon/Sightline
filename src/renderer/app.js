@@ -219,6 +219,15 @@ function playersTable(players) {
       mark.title = t('player.friend');
       nick.append(mark);
     }
+    if (p.tabOnly) {
+      const label = el('span', 'muted', p.nick || t('tabRead.unknown'));
+      label.title = t('tabRead.local');
+      nick.append(label);
+      tr.append(nick, ...Array.from({ length: 4 }, () => el('td','num','—')),
+        el('td','muted','Tab'), el('td','muted','—'));
+      tbody.append(tr);
+      continue;
+    }
     const nameEl = el('span', `nick-name${p.isUser ? ' is-user' : ''}`, p.nick);
     // Подчёркивание значит одно: у человека есть аккаунт в программе. О его
     // команде это не говорит ничего, зато говорит другое — этот бой будет
@@ -284,7 +293,9 @@ function renderBattle(state) {
   const isNewBattle = lastState && state.startedAt !== lastState.startedAt;
   lastState = state;
   if (isNewBattle) dossierCache = {};
-  ensureDossier(state.players.map((p) => p.nick));
+  ensureDossier(state.players.filter(p=>!p.tabOnly).map((p) => p.nick));
+  $('tabReadStatus').hidden = !state.tabStatus;
+  $('tabReadStatus').textContent = state.tabStatus ? t(`tabRead.${state.tabStatus}`) : '';
 
   $('dot').className = `dot ${state.status || 'offline'}`;
   // Строка состояния теперь всегда про игру и только про игру. Прежняя
@@ -3037,7 +3048,7 @@ $('onTop').addEventListener('change', (e) => window.wt.setAlwaysOnTop(e.target.c
 
 // Галочки поведения окна и трея — все однотипные, поэтому вешаем один
 // обработчик и не плодим четыре одинаковых.
-const WINDOW_FLAGS = ['closeToTray', 'launchWithSystem', 'showOnGameStart', 'hideOnGameExit'];
+const WINDOW_FLAGS = ['readTab', 'closeToTray', 'launchWithSystem', 'showOnGameStart', 'hideOnGameExit'];
 for (const name of WINDOW_FLAGS) {
   $(name).addEventListener('change', (e) => window.wt.setWindowFlag(name, e.target.checked));
 }

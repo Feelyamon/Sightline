@@ -163,6 +163,7 @@
   <main>
     <!-- Бой -->
     <section class="panel active" id="panel-battle">
+      <p class="muted footnote" id="tabReadStatus" hidden></p>
       <div class="split">
         <div class="side">
           <div class="side-title ally" id="allyTitle"></div>
@@ -382,6 +383,11 @@
       </label>
 
       <div class="section-title" data-i18n="settings.window"></div>
+      <label class="row">
+        <input type="checkbox" id="readTab" />
+        <span data-i18n="settings.readTab"></span>
+        <span class="muted" data-i18n="settings.readTabHint"></span>
+      </label>
       <label class="row">
         <input type="checkbox" id="closeToTray" />
         <span data-i18n="settings.closeToTray"></span>

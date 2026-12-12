@@ -53,6 +53,37 @@ let tray = null;
 let quitting = false;
 let client = null;
 let battle = null;
+const { tabView } = require('./tab-view');
+const { monitor } = require('./scoreboard');
+const tabExe = path.join(process.resourcesPath, 'SightlineTab.exe');
+let tabReader = null;
+let tabRows = [];
+let tabStatus = '';
+let tabEnabled = false;
+
+function stopTab() {
+  if (tabReader) tabReader.stop();
+  tabReader = null;
+  tabRows = [];
+  tabStatus = '';
+}
+
+function updateTab() {
+  if (!tabEnabled || MOCK || process.platform !== 'win32' || status.status !== 'battle') {
+    stopTab();
+    return;
+  }
+  if (tabReader) return;
+  tabReader = monitor(tabExe, (state,rows) => {
+    tabStatus = state;
+    if (rows) tabRows = rows;
+    schedulePush();
+  });
+}
+
+function visibleBattle() {
+  return tabView(battle.snapshot(),tabRows,tabStatus);
+}
 // Пока игра не найдена, статус — «Игра не запущена», и добавить к нему нечего.
 // Приписка вроде «Запуск…» обещала бы, что программа сейчас запустит игру, —
 // она этого не делает и делать не будет.
@@ -109,7 +140,7 @@ function schedulePush() {
   pushScheduled = true;
   setTimeout(() => {
     pushScheduled = false;
-    send('battle:update', { ...battle.snapshot(), ...status });
+    send('battle:update', { ...visibleBattle(), ...status });
   }, 250);
 }
 
@@ -335,6 +366,7 @@ function startClient() {
     hideOnExit.apply(action, s.status);
 
     status = s;
+    updateTab();
     if (tray) {
       const dict = locale.dictionary(settings.get('uiLang'));
       tray.setStatus(dict[`status.${s.status}`] || s.status);
@@ -355,6 +387,8 @@ function startClient() {
     // сразу пошёл новый, никогда бы не уехал на сервер.
     persistBattle({ final: true });
     battle.reset();
+    stopTab();
+    updateTab();
     if (peersTimer) clearTimeout(peersTimer);
     peersTimer = null;
     // Состав нового боя другой: спрашивать про него надо заново.
@@ -622,6 +656,7 @@ app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('ru.feelyamon.sightline');
 
   settings = new Settings(app.getPath('userData'));
+  tabEnabled = settings.get('readTab') === true || process.argv.includes('--read-tab');
   db = new Db(app.getPath('userData'));
   account = new Account(app.getPath('userData'));
   guestNotice = new GuestNotice(account.isSignedIn);
@@ -684,6 +719,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   quitting = true;
+  stopTab();
   persistBattle();
   // Временные папки с подготовленными копиями — мусор, если окно их не
   // закрыло само.
@@ -761,7 +797,7 @@ process.on('uncaughtException', (e) => {
 });
 
 handle('app:getState', () => ({
-  ...battle.snapshot(),
+  ...visibleBattle(),
   ...status,
   mock: MOCK,
   alwaysOnTop: !!settings.get('alwaysOnTop'),
@@ -796,17 +832,18 @@ handle('app:setLang', (_e, lang) => {
 
 // Галочки поведения окна: их немного и они однотипные, поэтому один обработчик
 // на все вместо четырёх почти одинаковых.
-const WINDOW_FLAGS = ['closeToTray', 'launchWithSystem', 'showOnGameStart', 'hideOnGameExit'];
+const WINDOW_FLAGS = ['readTab', 'closeToTray', 'launchWithSystem', 'showOnGameStart', 'hideOnGameExit'];
 
 handle('app:setWindowFlag', (_e, name, value) => {
   if (!WINDOW_FLAGS.includes(name)) throw new Error(`Неизвестная настройка: ${name}`);
   settings.set(name, !!value);
+  if (name === 'readTab') { tabEnabled = !!value; updateTab(); schedulePush(); }
   if (name === 'launchWithSystem') applyLaunchWithSystem();
   return !!value;
 });
 
 handle('app:windowFlags', () =>
-  Object.fromEntries(WINDOW_FLAGS.map((name) => [name, !!settings.get(name)]))
+  Object.fromEntries(WINDOW_FLAGS.map((name) => [name, name === 'readTab' ? tabEnabled : !!settings.get(name)]))
 );
 
 handle('app:setUiScale', (_e, value) => {
@@ -1197,6 +1234,8 @@ handle('app:setAlwaysOnTop', (_e, value) => {
 
 handle('app:resetBattle', () => {
   battle.reset();
+  stopTab();
+  updateTab();
   battleStartedAt = Date.now();
   battleRowId = null;
   battleRecording = null;
