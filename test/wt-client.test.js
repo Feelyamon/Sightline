@@ -204,3 +204,56 @@ test('8111: команда до первого фрага, дубли чата �
   assert.equal(battle.snapshot().players[0].status,'left');
   assert.equal(chats,1);
 });
+
+test('старт в ангаре: 13:03 и смерть прошлого боя не попадают в новый состав', async t=>{
+  let active=false;
+  const damage=[{id:80,time:783,msg:'Enemy (A1) уничтожил Pilot (B2)'}];
+  const extra={events:[{id:11,time:784,msg:'Enemytd! kd?NET_PLAYER_DISCONNECT_FROM_GAME'}]};
+  const server=await fakeGame(()=>damage,()=>active,extra);
+  t.after(()=>server.close());
+  const client=new WtClient({port:server.address().port});
+  const battle=new (require('../src/main/battle-state').BattleState)('Pilot');
+  const seen=[];
+  client.on('damage',d=>{seen.push(d.id);battle.ingest(d);});
+  await client.tick();
+  active=true;
+  await client.tick();
+  await client.tick();
+  assert.deepEqual(seen,[]);
+  assert.equal(battle.snapshot().clock,0);
+  assert.equal(battle.snapshot().players.length,0);
+  damage.push({id:81,time:7,msg:'Enemy (A1) уничтожил Pilot (B2)'});
+  await client.tick();
+  assert.deepEqual(seen,[81]);
+  assert.equal(battle.snapshot().players.find(p=>p.nick==='Pilot').deaths,1);
+});
+
+test('после ангара первый пакет содержит старые и новые события',async t=>{
+  let active=false;
+  const server=await fakeGame(()=>active?[{id:120,time:783},{id:121,time:2}]:[],()=>active);
+  t.after(()=>server.close());
+  const client=new WtClient({port:server.address().port});
+  const seen=[];
+  client.on('damage',d=>seen.push(d.id));
+  await client.tick();
+  active=true;
+  await client.tick();
+  assert.deepEqual(seen,[121]);
+});
+
+test('после выбора техники продолжаем читать события уже идущего боя',async t=>{
+  let active=false;
+  const log=[{id:20,time:380}];
+  const server=await fakeGame(()=>log,()=>active);
+  t.after(()=>server.close());
+  const client=new WtClient({port:server.address().port});
+  const seen=[];
+  client.on('damage',d=>seen.push(d.id));
+  await client.tick();
+  active=true;
+  log.push({id:21,time:390});
+  await client.tick();
+  log.push({id:22,time:402});
+  await client.tick();
+  assert.deepEqual(seen,[21,22]);
+});

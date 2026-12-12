@@ -123,6 +123,7 @@ class WtClient extends EventEmitter {
     this.lastChatId = 0;
     this.idleSince = null;
     this.skipHistory = false;
+    this.initialIdleAt = null;
   }
 
   start() {
@@ -157,6 +158,7 @@ class WtClient extends EventEmitter {
    * бои из скользящего окна.
    */
   beginNewBattle() {
+    this.initialIdleAt = null;
     this.lastTime = -1;
     this.lastChatId = 0;
     this.emit('reset');
@@ -251,7 +253,26 @@ class WtClient extends EventEmitter {
     // Приписки нет намеренно: «В бою» и «В ангаре» переведены и сами по себе
     // понятны, а нелокализованный хвост рядом с ними выглядел бы недоделкой.
     this.setStatus(valid ? 'battle' : 'idle', '');
-    if (!valid) return;
+    if (!valid) {
+      // Запуск из ангара. Запоминаем границу журнала до загрузки карты,
+      // чтобы не потерять и первый настоящий фраг между двумя опросами.
+      if (!this.started && this.mapSignature === null) {
+        const firstIdle = this.initialIdleAt === null;
+        this.initialIdleAt = this.now();
+        if (firstIdle) {
+          try {
+            const old = await getJson('/hudmsg?lastEvt=0&lastDmg=0', { host: this.host, port: this.port });
+            for (const d of Array.isArray(old?.damage) ? old.damage : [])
+              if (Number.isFinite(d?.id)) this.lastDmg = Math.max(this.lastDmg, d.id);
+            for (const e of Array.isArray(old?.events) ? old.events : [])
+              if (Number.isFinite(e?.id)) this.lastEvt = Math.max(this.lastEvt, e.id);
+          } catch {
+            // Во время загрузки журнал иногда недоступен. Остаётся проверка времени.
+          }
+        }
+      }
+      return;
+    }
 
     // Журнал запрашиваем целиком, а не с курсора. Курсорный запрос в новом бою
     // возвращал пустоту (нумерация начинается заново и оказывается ниже
@@ -273,6 +294,28 @@ class WtClient extends EventEmitter {
     // сессии игры и в новом бою не обнуляются. Единственный надёжный признак
     // границы — поле time (секунды с начала боя): внутри боя оно только растёт,
     // а на стыке падает.
+
+    // Иногда старый журнал впервые доступен только на карте. События,
+    // которые старше самого боя, не должны запускать часы и подсчёт смертей.
+    if (this.initialIdleAt !== null) {
+      const limit = (this.now() - this.initialIdleAt) / 1000 + TIME_DROP_TOLERANCE;
+      const boundary = (rows, cursor) => {
+        let latest = 0, old = 0;
+        for (const row of rows) {
+          if (!Number.isFinite(row?.id)) continue;
+          latest = Math.max(latest, row.id);
+          if (row.time > limit) old = Math.max(old, row.id);
+        }
+        // После перезапуска игры номера могут снова начинаться с единицы.
+        if (latest && latest < cursor) return old;
+        return cursor || old;
+      };
+      this.lastDmg = boundary(damage, this.lastDmg);
+      this.lastEvt = boundary(events, this.lastEvt);
+      // Не фильтруем последующие события по времени: запуск мог прийтись
+      // на экран выбора техники в уже идущем бою.
+      if (damage.length) this.initialIdleAt = null;
+    }
 
     // Возврат в бой из ангара: весь накопленный журнал — прошлые бои.
     if (this.skipHistory) {
@@ -300,7 +343,7 @@ class WtClient extends EventEmitter {
         } else latest = Math.max(latest, time);
       }
       const prev = damage[start - 1];
-      if (prev && typeof prev.id === 'number') this.lastDmg = prev.id;
+      if (prev && typeof prev.id === 'number') this.lastDmg = Math.max(this.lastDmg, prev.id);
     }
 
     // Пропуск в нумерации означает, что часть строк кил-фида до нас не дошла:
