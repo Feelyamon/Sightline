@@ -38,3 +38,17 @@ test('recognition collapses repeated symbols only between blanks',()=>{
   const {decode}=require('../src/main/tab-ocr');
   assert.equal(decode({dims:[1,5,3],data:[0,1,0,0,1,0,1,0,0,0,1,0,0,0,1]},['','甲','A']),'甲甲A');
 });
+
+test('two OCR readings restore a Cyrillic log row only with matching clan and side',()=>{
+  const player={nick:'-3Rch- Рыбка Фугу',team:'ally',kills:1,deaths:1};
+  const row={name:'-3Rch- Pb16ka Φyry',aliases:['-3Rch- Рыбка Фуру'],team:'ally'};
+  const view=(rows,players=[player])=>tabView({players},rows,'ok');
+  assert.deepEqual(view([row]).players,[player]);
+  assert.equal(view([row]).unmatched.length,0);
+  for(const change of [{team:'enemy'},{aliases:[]},{name:'-XYZ- Pb16ka Φyry'},
+    {aliases:['-3Rch- Рыбка Фара']},{name:'-3Rch- Pb16ka Φyra'}]) {
+    assert.equal(view([{...row,...change}]).unmatched.length,1);
+  }
+  assert.equal(view([row,row]).unmatched.length,1);
+  assert.equal(view([row],[{...player,team:'unknown'}]).unmatched.length,1);
+});

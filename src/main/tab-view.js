@@ -13,6 +13,24 @@ function folded(name) {
     .replace(/[аеорсухкмтнв]/gu,c=>'aeopcyxkmthb'['аеорсухкмтнв'.indexOf(c)]);
 }
 
+// Cyrillic can be split into Latin glyphs (ы -> b1) by the primary
+// reader. Require independent Cyrillic evidence, same clan and known side.
+function corroborated(row,p,nick) {
+  if(row.team!==p.team || !['ally','enemy'].includes(p.team) ||
+    !row.name || !/^[а-яё ]{8,}$/u.test(nick)) return false;
+  const tag=s=>s.trim().toLowerCase().match(/^(?:\[[^\]\s]+\]|([=*^.┼-])[^\s]+?\1)(?=\s)/u)?.[0];
+  const clan=tag(p.nick);
+  if(!clan || tag(row.name)!==clan) return false;
+  const visual=s=>folded(s).replace(/ы/gu,'b1').replace(/б/gu,'6')
+    .replace(/ф/gu,'φ').replace(/г/gu,'r');
+  if(visual(key(row.name))!==visual(nick)) return false;
+  return (row.aliases || []).some(alias=>{
+    const alt=key(alias);
+    return tag(alias)===clan && /^[а-яё ]+$/u.test(alt) && alt.length===nick.length &&
+      [...alt].filter((c,i)=>c!==nick[i]).length===1;
+  });
+}
+
 function score(row,p) {
   if(row.self || p.isSelf) return row.self && p.isSelf ? 4 : 0;
   const nick=key(p.nick);
@@ -26,7 +44,7 @@ function score(row,p) {
     if(nick.length>=6 && p.nick.startsWith('┼') &&
       value===p.nick.toLowerCase().replace(/[┼\s]/gu,'')) best=2;
   }
-  return best;
+  return best || (corroborated(row,p,nick) ? 1 : 0);
 }
 
 function uniqueBest(list) {
