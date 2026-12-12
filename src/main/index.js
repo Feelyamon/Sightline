@@ -85,7 +85,7 @@ function updateTab() {
 }
 
 function visibleBattle() {
-  return tabView(battle.snapshot(),tabRows,tabStatus);
+  return tabView(battle.snapshot(),tabRows,tabStatus,battle.chatNames);
 }
 // Пока игра не найдена, статус — «Игра не запущена», и добавить к нему нечего.
 // Приписка вроде «Запуск…» обещала бы, что программа сейчас запустит игру, —
@@ -420,7 +420,8 @@ function startClient() {
   });
 
   client.on('chat', (entry) => {
-    if (battle.ingestChat(entry)) schedulePush();
+    const before=battle.chatNames.size;
+    if (battle.ingestChat(entry) || (tabRows.length && battle.chatNames.size!==before)) schedulePush();
   });
 
   client.on('error', (err) => {

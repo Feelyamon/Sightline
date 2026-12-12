@@ -164,6 +164,8 @@ class BattleState {
   }
 
   reset() {
+    // Display hints only, never included in the persisted or shared snapshot.
+    this.chatNames = new Set();
     /** @type {Map<string, {nick, kills, deaths, vehicles: string[], lastVehicle: string|null, lastSeen: number}>} */
     this.players = new Map();
     // Свёрнутый ник → написание, под которым игрок уже заведён. Канонической
@@ -423,6 +425,7 @@ class BattleState {
     const sender = typeof entry?.sender === 'string' ? entry.sender.trim() : '';
     if (!sender || sender.length > 100 || /[\x00-\x1f]/.test(sender) || isEntityNick(sender)) return false;
 
+    if (this.chatNames.size < 128) this.chatNames.add(sender);
     // Чат отряда и чат команды различаем: отряд — это те, с кем игрок зашёл
     // в бой сам, а команда набрана подбором. Для доверия к статистике разница
     // принципиальная (см. ПРИЛОЖЕНИЕ V плана), да и в таблице отряд полезно

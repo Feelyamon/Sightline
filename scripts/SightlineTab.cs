@@ -129,6 +129,35 @@ class Scoreboard {
         }
       }
     }
+    // A second pass on enlarged name cells only, never on a whole screen.
+    if(russian!=null && Array.Exists(request.Split(','),part=>int.Parse(part)%w!=430)){
+      var positions=Array.ConvertAll(request.Split(','),int.Parse);
+      const int width=640,step=56;
+      int height=positions.Length*step;
+      var names=new byte[width*height];
+      for(int k=0;k<positions.Length;k++){
+        int pos=positions[k];
+        if(pos%w==430)continue;
+        for(int dy=-10;dy<=10;dy++)for(int dx=0;dx<298;dx++){
+          int src=4*(pos+dy*w+dx);
+          int light=Math.Max(bytes[src],Math.Max(bytes[src+1],bytes[src+2]));
+          byte ink=(byte)Math.Max(0,Math.Min(255,(light-65)*2));
+          int dst=(k*step+28+dy*2)*width+20+dx*2;
+          names[dst]=names[dst+1]=names[dst+width]=names[dst+width+1]=ink;
+        }
+      }
+      using(var crop=SoftwareBitmap.CreateCopyFromBuffer(names.AsBuffer(),BitmapPixelFormat.Gray8,width,height,BitmapAlphaMode.Ignore)){
+        var result=russian.RecognizeAsync(crop).AsTask().GetAwaiter().GetResult();
+        foreach(var line in result.Lines)foreach(var word in line.Words){
+          var b=word.BoundingRect;
+          int k=(int)((b.Y+b.Height/2)/step);
+          if(k>=positions.Length || positions[k]%w==430 || b.Height>step)continue;
+          int x=positions[k]%w+Math.Max(0,(int)b.X/2-10);
+          int y=positions[k]/w+((int)b.Y-k*step-28)/2;
+          Console.WriteLine("zoom "+x+" "+y+" "+(int)Math.Ceiling(b.Width/2)+" "+(int)Math.Ceiling(b.Height/2)+" "+Convert.ToBase64String(Encoding.UTF8.GetBytes(word.Text)));
+        }
+      }
+    }
     Console.WriteLine("done");
   }
   [MTAThread] static void Main(string[] args){

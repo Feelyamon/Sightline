@@ -54,7 +54,7 @@ function monitor(exe, publish, args = [String(process.pid)]) {
   }
   child.on('error',failed);
   child.stdin.on('error',failed);
-  let recognition, russian=[];
+  let recognition, russian=[], zoom=[];
   async function handle(line) {
     if (!active) return;
     if (line.startsWith('frame ')) {
@@ -69,7 +69,7 @@ function monitor(exe, publish, args = [String(process.pid)]) {
       const table=readTable({pixels,width,height:1080});
       if (!table) { child.stdin.write('\n'); return say('miss'); }
       const {matches,added}=track(table);
-      for (const {from,to} of matches) Object.assign(to,{name:from.name,aliases:from.aliases});
+      for (const {from,to} of matches) Object.assign(to,{name:from.name,aliases:from.aliases,ru:from.ru,zoom:from.zoom});
       for(const row of table.rows) if(row.side==='left') {
         row.ink=vehicleMask(row,raw,width);
         if(row.ink.length<24) row.vehicle='';
@@ -88,6 +88,7 @@ function monitor(exe, publish, args = [String(process.pid)]) {
       }
       pending=table.rows;
       russian=[];
+      zoom=[];
       recognition=require('./tab-ocr').recognize(added,raw,width,()=>active)
         .then(()=>true,()=>false);
       words=[];
@@ -95,14 +96,16 @@ function monitor(exe, publish, args = [String(process.pid)]) {
       if (added.length || vehicles.length) { count++; return say('reading'); }
       line='done';
     }
-    if (line.startsWith('word ') || line.startsWith('ru ')) {
+    if (line.startsWith('zoom ') || line.startsWith('word ') || line.startsWith('ru ')) {
       const [,x,y,w,h,encoded]=line.split(' ');
-      (line.startsWith('ru ')?russian:words).push({x:+x,y:+y,width:+w,height:+h,text:Buffer.from(encoded,'base64').toString('utf8')});
+      (line.startsWith('zoom ')?zoom:line.startsWith('ru ')? russian:words).push({x:+x,y:+y,width:+w,height:+h,text:Buffer.from(encoded,'base64').toString('utf8')});
     } else if (line==='done' && pending) {
       const modelOk=await recognition;
       if(!active)return;
       for (const r of pending) if (r.name===undefined) {
-        const names=[r.primary,candidate(r,words),candidate(r,russian)].filter(Boolean);
+        r.ru=candidate(r,russian);
+        r.zoom=candidate(r,zoom);
+        const names=[r.primary,candidate(r,words),r.ru,r.zoom].filter(Boolean);
         r.name=names[0] || '';
         r.aliases=[...new Set(names.slice(1))];
       }
@@ -111,7 +114,7 @@ function monitor(exe, publish, args = [String(process.pid)]) {
       }
       const own=pending.filter(r=>r.gold);
       const rows=pending.map(r=>({
-        name:r.name, vehicle:r.vehicle, aliases:r.aliases, self:own.length===1 && r===own[0],
+        name:r.name, ru:r.ru, zoom:r.zoom, vehicle:r.vehicle, aliases:r.aliases, self:own.length===1 && r===own[0],
         team:own.length===1 ? (r.side===own[0].side?'ally':'enemy') : 'unknown'
       }));
       pending=null;

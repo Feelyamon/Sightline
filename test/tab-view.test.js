@@ -81,3 +81,28 @@ test('vehicle preview is local and never credits earlier kills to a new vehicle'
   for(const change of [{lastSeen:11},{status:'left'},{sorties:[{vehicle:'B2'}]}])
     assert.equal(tabView({players:[{...player,...change}]},rows,'ok').players[0].tabVehicle,undefined);
 });
+
+test('Russian preview precedes combat and keeps Latin and Chinese names intact',()=>{
+  const rows=[
+    {name:'-3Rch-Pbi6ka中yry',ru:'-3Rch- Рыбка Фуру',zoom:'-3Rch- Рыбка Фугу'},
+    {name:'POMA',ru:'РОМА',zoom:'РОМА'},
+    {name:'全无敌',ru:'Фуга',zoom:'Фуга'},
+  ].map(r=>({...r,team:'ally'}));
+  const result=tabView({players:[]},rows,'ok');
+  assert.deepEqual(result.players.map(p=>p.nick),['-3Rch- Рыбка Фугу','POMA','全无敌']);
+});
+test('8111 chat hints confirm spelling only in this battle without adding players',()=>{
+  const {BattleState}=require('../src/main/battle-state');
+  const battle=new BattleState('');
+  const row={name:'Pb16ka Φyry',team:'enemy',aliases:['рыбка фугу']};
+  const shown=()=>tabView(battle.snapshot(),[row],'ok',battle.chatNames).players[0];
+  assert.equal(battle.ingestChat({sender:'Рыбка Фугу',mode:'All'}),false);
+  assert.equal(shown().nick,'Рыбка Фугу');
+  assert.equal(shown().tabOnly,true);
+  assert.equal(battle.snapshot().players.length,0);
+  assert.equal(battle.snapshot().chatNames,undefined);
+  battle.ingestChat({sender:'[A] Рыбка Фугу',mode:'All'});
+  assert.equal(shown().nick,row.name);
+  battle.reset();
+  assert.equal(battle.chatNames.size,0);
+});

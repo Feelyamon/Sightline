@@ -13,6 +13,26 @@ function folded(name) {
     .replace(/[аеорсухкмтнв]/gu,c=>'aeopcyxkmthb'['аеорсухкмтнв'.indexOf(c)]);
 }
 
+function visual(s) {
+  return folded(s).replace(/\s/g,'').replace(/ы|b[i1]/gu,'b1').replace(/б/gu,'6')
+    .replace(/[ф中]/gu,'φ').replace(/г/gu,'r');
+}
+
+// An OCR preference changes only the preview, never the identity score.
+function displayName(row) {
+  const primary=key(row.name || '');
+  const enlarged=key(row.zoom || ''), normal=key(row.ru || '');
+  for(const name of [row.zoom,row.ru]) {
+    if(!name) continue;
+    const value=key(name);
+    if(!/^[а-яё\d _.-]+$/u.test(value) || (value.match(/[а-яё]/gu)||[]).length<3) continue;
+    const distinctive=/[жцчшщъыьэюяйёфдгбп]/u.test(value);
+    if(!primary || (distinctive && (visual(primary)===visual(value) ||
+       (normal===enlarged && !/\p{Script=Han}{2}/u.test(primary))))) return name;
+  }
+  return row.name;
+}
+
 // Cyrillic can be split into Latin glyphs (ы -> b1) by the primary
 // reader. Require independent Cyrillic evidence, same clan and known side.
 function corroborated(row,p,nick) {
@@ -21,8 +41,6 @@ function corroborated(row,p,nick) {
   const tag=s=>s.trim().toLowerCase().match(/^(?:\[[^\]\s]+\]|([=*^.┼-])[^\s]+?\1)/u)?.[0];
   const clan=tag(p.nick);
   if(!clan || tag(row.name)!==clan) return false;
-  const visual=s=>folded(s).replace(/\s/g,'').replace(/ы|b[i1]/gu,'b1').replace(/б/gu,'6')
-    .replace(/[ф中]/gu,'φ').replace(/г/gu,'r');
   if(visual(key(row.name))!==visual(nick)) return false;
   return (row.aliases || []).some(alias=>{
     const alt=key(alias).replace(/\s/g,'');
@@ -84,11 +102,13 @@ function uniqueBest(list) {
 
 // Tab slots are the last visible roster. Preserve unmatched events separately.
 // Only decorate the renderer's copy, never write OCR into history or sync.
-function tabView(snapshot, rows, status) {
+function tabView(snapshot, rows, status, chatNames=[]) {
   const view={...snapshot,tabStatus:status};
   if (!rows.length) return view;
   const players=snapshot.players.map(p=>({...p}));
   const scores=rows.map(row=>players.map(p=>score(row,p)));
+  const hints=[...chatNames].filter(nick=>!players.some(p=>key(p.nick)===key(nick)));
+  const hintRows=hints.map(nick=>rows.map(row=>score(row,{nick,team:'unknown'})));
   const used=new Set(), extras=[];
   rows.forEach((row,i)=>{
     const j=uniqueBest(scores[i]);
@@ -101,7 +121,11 @@ function tabView(snapshot, rows, status) {
       }
       previewVehicle(row,match);
     } else {
-      const nick=row.self && snapshot.selfNick ? snapshot.selfNick : row.name;
+      let nick=row.self && snapshot.selfNick ? snapshot.selfNick : displayName(row);
+      if(!row.self && !scores[i].some(Boolean)) {
+        const h=uniqueBest(hintRows.map(list=>list[i]));
+        if(h>=0 && uniqueBest(hintRows[h])===i) nick=hints[h];
+      }
       extras.push({nick,team:row.team,isSelf:row.self,tabOnly:true,
         status:'unknown',sorties:[],awards:[],kills:0,deaths:0,assists:0});
       previewVehicle(row,extras.at(-1));
