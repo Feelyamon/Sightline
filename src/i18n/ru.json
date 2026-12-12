@@ -1,6 +1,9 @@
 {
   "settings.readTab": "Читать таблицу Tab (эксперимент)",
   "settings.readTabHint": "При удержании Tab в бою снимок окна War Thunder обрабатывается в памяти. Без сохранения и отправки. 1920 × 1080.",
+  "tabRead.total": "в Tab {n}",
+  "tabRead.unmatched": "События боя без совпадения в Tab — {n}",
+  "tabRead.fallback": "Tab · доступно только системное распознавание.",
   "tabRead.ready": "Удерживайте Tab в бою около секунды.",
   "tabRead.reading": "Tab · распознавание…",
   "tabRead.ok": "Tab · серые ники распознаны локально и могут содержать ошибки.",

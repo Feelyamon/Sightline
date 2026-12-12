@@ -30,8 +30,8 @@ function monitor(exe, publish, args = [String(process.pid)]) {
   }
   child.on('error',failed);
   child.stdin.on('error',failed);
-  child.on('exit',failed);
-  stream.on('line',line=>{
+  let recognition, russian=[];
+  async function handle(line) {
     if (!active) return;
     if (line.startsWith('frame ')) {
       const width=Number(line.slice(6,10));
@@ -45,7 +45,7 @@ function monitor(exe, publish, args = [String(process.pid)]) {
       const table=readTable({pixels,width,height:1080});
       if (!table) { child.stdin.write('\n'); return say('miss'); }
       const {matches,added}=track(table);
-      for (const {from,to} of matches) to.name=from.name;
+      for (const {from,to} of matches) Object.assign(to,{name:from.name,aliases:from.aliases});
       // The yellow player name is distinct from blue allies and green squad.
       for (const row of table.rows) {
         let gold=0;
@@ -53,27 +53,41 @@ function monitor(exe, publish, args = [String(process.pid)]) {
         row.gold=row.side==='left' && gold>35;
       }
       pending=table.rows;
+      russian=[];
+      recognition=require('./tab-ocr').recognize(added,raw,width,()=>active)
+        .then(()=>true,()=>false);
       words=[];
       child.stdin.write(added.map(r=>r.y*width+r.x).join(',')+'\n');
       if (added.length) { count++; return say('reading'); }
       line='done';
     }
-    if (line.startsWith('word ')) {
+    if (line.startsWith('word ') || line.startsWith('ru ')) {
       const [,x,y,w,h,encoded]=line.split(' ');
-      words.push({x:+x,y:+y,width:+w,height:+h,text:Buffer.from(encoded,'base64').toString('utf8')});
+      (line.startsWith('ru ')?russian:words).push({x:+x,y:+y,width:+w,height:+h,text:Buffer.from(encoded,'base64').toString('utf8')});
     } else if (line==='done' && pending) {
-      for (const r of pending) if (r.name===undefined) r.name=candidate(r,words);
+      const modelOk=await recognition;
+      if(!active)return;
+      for (const r of pending) if (r.name===undefined) {
+        const names=[r.primary,candidate(r,words),candidate(r,russian)].filter(Boolean);
+        r.name=names[0] || '';
+        r.aliases=[...new Set(names.slice(1))];
+      }
       const own=pending.filter(r=>r.gold);
       const rows=pending.map(r=>({
-        name:r.name, self:own.length===1 && r===own[0],
+        name:r.name, aliases:r.aliases, self:own.length===1 && r===own[0],
         team:own.length===1 ? (r.side===own[0].side?'ally':'enemy') : 'unknown'
       }));
       pending=null;
       words=[];
-      if (own.length===1) say('ok',rows);
+      if (own.length===1) say(modelOk?'ok':'fallback',rows);
       else say('uncertain',[]);
     } else if (['ready','size','unavailable','failed','miss'].includes(line)) say(line);
-  });
+  }
+  async function consume() {
+    for await(const line of stream) await handle(line);
+    if(!args.includes('--fixture')) failed();
+  }
+  consume().catch(failed);
   return {stop, get passes(){return count;}};
 }
 

@@ -185,7 +185,7 @@ function vehiclesCell(p) {
   return td;
 }
 
-function playersTable(players) {
+function playersTable(players, journal=false) {
   if (!players.length) return el('div', 'empty', t('battle.empty'));
 
   const table = el('table');
@@ -218,6 +218,9 @@ function playersTable(players) {
       const mark = el('span', 'squad-mark friend', '○');
       mark.title = t('player.friend');
       nick.append(mark);
+    }
+    if (journal && p.team !== 'unknown') {
+      nick.append(el('span','muted',t(p.team==='ally'?'battle.allies':'battle.enemies')+' · '));
     }
     if (p.tabOnly) {
       const label = el('span', 'muted', p.nick || t('tabRead.unknown'));
@@ -293,7 +296,7 @@ function renderBattle(state) {
   const isNewBattle = lastState && state.startedAt !== lastState.startedAt;
   lastState = state;
   if (isNewBattle) dossierCache = {};
-  ensureDossier(state.players.filter(p=>!p.tabOnly).map((p) => p.nick));
+  ensureDossier(state.players.concat(state.unmatched || []).filter(p=>!p.tabOnly).map((p) => p.nick));
   $('tabReadStatus').hidden = !state.tabStatus;
   $('tabReadStatus').textContent = state.tabStatus ? t(`tabRead.${state.tabStatus}`) : '';
 
@@ -309,7 +312,7 @@ function renderBattle(state) {
     ? ` · ${t('status.usersInBattle', { n: state.usersInBattle })}`
     : '';
   $('counter').textContent =
-    `${clockText(state.clock)} · ${t('status.known', { n: state.knownPlayers })}${peers}`;
+    `${clockText(state.clock)} · ${state.tabCount ? t('tabRead.total', { n: state.tabCount }) : t('status.known', { n: state.knownPlayers })}${peers}`;
 
   // Отряд, которого в бою не видно. Формулировка нарочно нейтральная: человек
   // мог ошибиться списком, а мог просто ехать с молчаливым сокомандником,
@@ -323,7 +326,7 @@ function renderBattle(state) {
   const byTeam = (team) => state.players.filter((p) => p.team === team);
   const allies = byTeam('ally');
   const enemies = byTeam('enemy');
-  const unknown = byTeam('unknown');
+  const unknown = state.unmatched || byTeam('unknown');
 
   const alive = (rows) => rows.filter((p) => p.status === 'alive').length;
   $('allyTitle').textContent = t('battle.side', {
@@ -342,8 +345,8 @@ function renderBattle(state) {
 
   $('unknownBox').hidden = unknown.length === 0;
   if (unknown.length) {
-    $('unknownTitle').textContent = t('battle.unknownTeamCount', { n: unknown.length });
-    $('unknownBody').replaceChildren(playersTable(unknown));
+    $('unknownTitle').textContent = t(state.tabCount ? 'tabRead.unmatched' : 'battle.unknownTeamCount', { n: unknown.length });
+    $('unknownBody').replaceChildren(playersTable(unknown, !!state.tabCount));
   }
 
   if (!nickDirty && document.activeElement !== $('nick')) $('nick').value = state.selfNick || '';

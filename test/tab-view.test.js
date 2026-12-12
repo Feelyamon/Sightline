@@ -12,3 +12,29 @@ test('Tab affects only the display, never the saved snapshot',()=>{
   assert.equal(snap.players[0].team,'unknown');
   assert.equal(tabView(snap,[],'').players.length,2);
 });
+
+test('Tab reconciles mixed scripts, tags and OCR digit variants without duplicated slots',()=>{
+  const players=['[QGS] 委員長一号','-Holo- панк003','┼OSPF┼ tigre552','-PaVyK- dobriyvecher#1','Missing']
+    .map(nick=>({nick,team:'unknown',kills:1}));
+  const rows=[{name:'[QGS]委員長一号'},{name:'-Holo-naHK003',aliases:['•-Holo- панк00З']},
+    {name:'OSPFtigre552'},{name:'dobriyvecher#l'},{name:''}]
+    .map(r=>({...r,team:'enemy'}));
+  const view=tabView({players},rows,'ok');
+  assert.equal(view.tabCount,5);
+  assert.equal(view.players.length,5);
+  assert.equal(view.players.filter(p=>p.kills===1).length,4);
+  assert.deepEqual(view.unmatched.map(p=>p.nick),['Missing']);
+  assert.ok(players.every(p=>p.team==='unknown'));
+});
+test('ambiguous OCR cannot assign a side or reuse a player',()=>{
+  const players=['[X] Pilot123','[Y] Pilot123','Alice','Bob','Cat'].map(nick=>({nick,team:'unknown'}));
+  const rows=[{name:'Pilot123'},{name:'Alice',aliases:['Bob']},{name:'Cat'},{name:'Cat'}]
+    .map(r=>({...r,team:'ally'}));
+  const view=tabView({players},rows,'ok');
+  assert.equal(view.unmatched.length,5);
+  assert.ok(view.players.every(p=>p.tabOnly));
+});
+test('recognition collapses repeated symbols only between blanks',()=>{
+  const {decode}=require('../src/main/tab-ocr');
+  assert.equal(decode({dims:[1,5,3],data:[0,1,0,0,1,0,1,0,0,0,1,0,0,0,1]},['','甲','A']),'甲甲A');
+});

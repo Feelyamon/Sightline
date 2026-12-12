@@ -1,6 +1,9 @@
 {
   "settings.readTab": "读取 Tab 记分板（实验功能）",
   "settings.readTabHint": "战斗中按住 Tab。仅在内存中识别游戏窗口，不保存或上传。仅支持 1920 × 1080。",
+  "tabRead.total": "Tab 共 {n} 人",
+  "tabRead.unmatched": "未与 Tab 匹配的战斗记录 — {n}",
+  "tabRead.fallback": "Tab · 仅使用系统识别。",
   "tabRead.ready": "请在战斗中按住 Tab 约一秒。",
   "tabRead.reading": "Tab · 识别中",
   "tabRead.ok": "Tab · 灰色名字来自本地识别，可能有误。",

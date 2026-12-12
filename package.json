@@ -28,14 +28,21 @@
   },
   "build": {
     "beforePack": "./scripts/build-tab.js",
-    "extraResources": [{ "from": "dist/native/SightlineTab.exe", "to": "SightlineTab.exe" }],
+    "extraResources": [
+      {
+        "from": "dist/native/SightlineTab.exe",
+        "to": "SightlineTab.exe"
+      }
+    ],
     "appId": "ru.feelyamon.sightline",
     "productName": "Sightline",
     "files": [
       "src/**/*",
       "package.json",
       "!**/__*",
-      "assets/**/*"
+      "assets/**/*",
+      "!node_modules/onnxruntime-node/bin/napi-v3/{darwin,linux,win32/arm64}/**/*",
+      "!node_modules/@gutenye/ocr-models/assets/*_{det,cls}_infer.onnx"
     ],
     "directories": {
       "output": "dist",
@@ -60,9 +67,14 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico"
-    }
+    },
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/bin/**/*"
+    ]
   },
   "dependencies": {
+    "@gutenye/ocr-models": "1.4.2",
+    "onnxruntime-node": "1.20.1",
     "qrcode-generator": "2.0.4"
   }
 }

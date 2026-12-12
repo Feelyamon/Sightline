@@ -64,7 +64,7 @@ class Scoreboard {
     return null;
   }
 
-  static OcrEngine engine;
+  static OcrEngine engine, russian;
   static bool HasHeader(byte[] b,int w){
     int[] icons={50,105,160,215,270,367,1413,1548,1627,1704,1781,1859};
     for(int y=200;y<530;y++){
@@ -104,7 +104,7 @@ class Scoreboard {
     string request=Console.ReadLine();
     if(String.IsNullOrEmpty(request))return;
     if(engine==null)engine=OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US")) ?? OcrEngine.TryCreateFromUserProfileLanguages();
-    if(engine==null){Console.WriteLine("unavailable");return;}
+    if(russian==null)russian=OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("ru-RU"));
     // Only selected name cells reach Windows OCR. No chat, desktop or other apps.
     var band=new byte[w*h*4];
     foreach(var part in request.Split(',')){
@@ -114,10 +114,13 @@ class Scoreboard {
         Array.Copy(bytes,(j*w+x)*4,band,(j*w+x)*4,308*4);
     }
     using(var crop=SoftwareBitmap.CreateCopyFromBuffer(band.AsBuffer(),BitmapPixelFormat.Bgra8,w,h,BitmapAlphaMode.Ignore)){
-      var result=engine.RecognizeAsync(crop).AsTask().GetAwaiter().GetResult();
-      foreach(var line in result.Lines)foreach(var word in line.Words){
-        var b=word.BoundingRect;
-        Console.WriteLine("word "+(int)b.X+" "+(int)b.Y+" "+(int)b.Width+" "+(int)b.Height+" "+Convert.ToBase64String(Encoding.UTF8.GetBytes(word.Text)));
+      foreach(var reader in new[]{engine,russian}){
+        if(reader==null)continue;
+        var result=reader.RecognizeAsync(crop).AsTask().GetAwaiter().GetResult();
+        foreach(var line in result.Lines)foreach(var word in line.Words){
+          var b=word.BoundingRect;
+          Console.WriteLine((reader==russian?"ru ":"word ")+(int)b.X+" "+(int)b.Y+" "+(int)b.Width+" "+(int)b.Height+" "+Convert.ToBase64String(Encoding.UTF8.GetBytes(word.Text)));
+        }
       }
     }
     Console.WriteLine("done");
